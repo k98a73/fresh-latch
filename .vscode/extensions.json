@@ -1,0 +1,11 @@
+{
+  "recommendations": [
+    "rust-lang.rust-analyzer",
+    "tamasfe.even-better-toml",
+    "ms-ossdata.vscode-pgsql",
+    "42Crunch.vscode-openapi",
+    "k6.k6",
+    "github.vscode-github-actions",
+    "GoogleCloudTools.cloudcode"
+  ]
+}
