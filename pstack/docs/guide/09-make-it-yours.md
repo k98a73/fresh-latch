@@ -10,7 +10,7 @@ Start smaller than you think. You don't need many skills on day one, or even thi
 /pstack:automate-me
 ```
 
-You don't describe your style, because [`/pstack:automate-me`](../../skills/automate-me/SKILL.md) reads it out of your history. It mines exported ATIF transcripts for repeated preferences in how you like replies, delegation, verification, code, prose, and process, then asks you which patterns are really you. Without exported transcripts it skips mining and uses habits you state explicitly. It drafts `.devin/skills/<your-name>-mode/SKILL.md` in Devin's skill format, runs the draft through [`/pstack:unslop`](../../skills/unslop/SKILL.md), and opens a PR from a worktree so you review it like any other change.
+You don't describe your style, because [`/pstack:automate-me`](../../skills/automate-me/SKILL.md) reads it out of your history. It mines exported ATIF transcripts for repeated preferences in how you like replies, delegation, verification, code, prose, and process, then asks you which patterns are really you. Without exported transcripts it skips mining and uses habits you state explicitly. It drafts `.agents/skills/<your-name>-mode/SKILL.md` in Devin's skill format, runs the draft through [`/pstack:unslop`](../../skills/unslop/SKILL.md), and opens a PR from a worktree so you review it like any other change.
 
 Run it again whenever your habits drift:
 
@@ -55,7 +55,7 @@ Run it with no argument and it finds the classes from history on its own. `/psta
 /pstack:no-prose
 ```
 
-[`/pstack:no-prose`](../../skills/no-prose/SKILL.md) audits unstructured agent-facing markdown in scope (`AGENTS.md`, `CLAUDE.md`, `.devin/rules/**`, `.devin/skills/**`, and architecture docs), encodes mechanically enforceable claims as code, types, lints, or tests, and deletes claims that code or existing checks already enforce. If prose survives, it runs a 3-arm blinded ablation following the [Eval playbook](../../skills/poteto-mode/playbooks/eval.md) and deletes any text that misses the pre-registered prune bar.
+[`/pstack:no-prose`](../../skills/no-prose/SKILL.md) audits unstructured agent-facing markdown in scope (`AGENTS.md`, `CLAUDE.md`, `.devin/rules/**`, `.agents/skills/**`, and architecture docs), encodes mechanically enforceable claims as code, types, lints, or tests, and deletes claims that code or existing checks already enforce. If prose survives, it runs a 3-arm blinded ablation following the [Eval playbook](../../skills/poteto-mode/playbooks/eval.md) and deletes any text that misses the pre-registered prune bar.
 
 `/pstack:correct` and `/pstack:no-prose` split the work. `/pstack:correct` starts from recurring agent mistakes and encodes fixes. `/pstack:no-prose` audits existing docs, rules, and skills top-down and deletes prose that fails blinded ablation.
 

@@ -11,7 +11,7 @@ pstack is a set of rigorous engineering workflows: `poteto-mode`, focused playbo
 - Pinned every pstack skill and custom subagent to Devin's `swe` model alias.
 - Converted Cursor `Task` subagent instructions to Devin `run_subagent` profiles.
 - Added `pstack:swe-explorer` for read-oriented SWE exploration and review.
-- Converted project/user skill paths to `.devin/skills/` and `~/.config/devin/skills/`.
+- Converted project/user skill paths to `.agents/skills/` and `~/.config/devin/skills/`.
 - Cursor cloud-agent fan-out is mapped to local background subagents in separate git worktrees.
 - Cursor transcript mining is available only through exported Devin ATIF transcripts (`devin --export <path>`); otherwise those mining steps are skipped explicitly.
 - Cursor-only features that have no Devin equivalent are skipped rather than emulated: Custom Modes, `/loop`, `/deslop`, `control-ui`, `control-cli`, Cursor Automations, Bugbot-specific automation setup, webhook routines, and secret-request cards.

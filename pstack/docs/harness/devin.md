@@ -13,7 +13,7 @@ This file is the Devin adapter note for the ported pstack copy. The operational 
 | Cursor cloud agents and `cloud_base_branch` | local background subagents in separate git worktrees |
 | `AskQuestion` | `ask_user_question` |
 | `disable-model-invocation: true` | `triggers: user` in skill frontmatter |
-| `.cursor/skills/` | `.devin/skills/` |
+| `.cursor/skills/` | `.agents/skills/` |
 | `~/.cursor/skills/` | `~/.config/devin/skills/` |
 | Cursor model slugs and reasoning suffixes | `model: swe` in skills and custom subagent profiles |
 | transcript mining | exported ATIF transcripts from `devin --export <path>` only |

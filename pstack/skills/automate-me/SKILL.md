@@ -18,7 +18,7 @@ Author skills in Devin's `SKILL.md` format. If a `skill-creator` skill is availa
 
 ### 0. Check for an existing skill
 
-Look recursively for `*-mode/SKILL.md` matching the user's handle in `.devin/skills/` for the project and `~/.config/devin/skills/` for the user. Mode skills can live in a personal category directory (`<skills>/<handle>/`), not only at the top level. If one exists, confirm intent with `ask_user_question` unless they already said "update my skill" or similar:
+Look recursively for `*-mode/SKILL.md` matching the user's handle in `.agents/skills/` for the project and `~/.config/devin/skills/` for the user. Mode skills can live in a personal category directory (`<skills>/<handle>/`), not only at the top level. If one exists, confirm intent with `ask_user_question` unless they already said "update my skill" or similar:
 
 - Update the existing skill (default for repeat runs)
 - Start fresh (rare, ask why before doing it)

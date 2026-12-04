@@ -27,7 +27,7 @@ Infer the need from the message and the conversation. If the need is unclear, us
 Check state that changes the answer:
 
 - No `~/.config/devin/pstack-models.md` means `/pstack:setup-pstack` has not run. The default is still `swe` for every role, so setup is mainly confirmation and panel sizing.
-- No `verify-*` skill in `.devin/skills/` means agents have no scripted way to drive the app. Mention `/pstack:create-verification-skill` when the question is about proving a change works.
+- No `verify-*` skill in `.agents/skills/` means agents have no scripted way to drive the app. Mention `/pstack:create-verification-skill` when the question is about proving a change works.
 - No formal verification skill means no property is checked past what tests reach. Mention `/pstack:create-formal-verification-skill` when the question is about a race, invariant, or another case tests rarely hit.
 
 ## Get set up
