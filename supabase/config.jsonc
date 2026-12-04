@@ -1,0 +1,12 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "fresh-latch",
+  "api": { "enabled": false },
+  "studio": { "enabled": false },
+  "db": {
+    "major_version": 17,
+    "migrations": { "enabled": false },
+    "seed": { "enabled": false }
+  },
+  "experimental": { "stack": true }
+}
