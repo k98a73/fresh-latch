@@ -6,6 +6,7 @@ Linear is the source of truth for tickets in this repo. Do not create GitHub iss
 
 ## Conventions
 
+- **Issue language**: write issue titles, descriptions, and comments in Japanese. Code identifiers and domain terms defined in `GLOSSARY.md` stay in English.
 - **Create an issue**: create it in the Linear project Freshlatch. Use the Linear integration available in the agent environment (for example a Linear MCP server or Linear API credentials). If no authenticated Linear access is available, stop and tell the user what is missing instead of falling back to another tracker.
 - **Read an issue**: fetch the issue's identifier, title, description, workflow state, labels, assignee, comments, parent/sub-issues, and blocking relationships.
 - **List issues**: list issues in the Freshlatch project, with appropriate workflow-state and label filters.
