@@ -12,6 +12,8 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 
 ## File structure
 
+fresh-latch の ADR を作成・更新するときは、[ADR テンプレート](../adr/TEMPLATE.md)を使う。
+
 Single-context repo (most repos):
 
 ```

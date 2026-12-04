@@ -82,26 +82,20 @@ fresh-latch is a technical-validation portfolio project: a food online-sales API
 
 ## Product contract
 
-- Sales scope: food products sold first-come-first-served only.
-- Correctness invariant: inventory never oversells. Held plus confirmed quantities must not exceed stock.
-- Interface scope: API-only. Verify behavior with curl and k6; the starter's Inertia/React files are scaffold residue unless the user explicitly expands scope.
-- Buyer identity: guest checkout with an email address only; no buyer authentication.
-- Payment: mock payment only, reproducing success and failure; order confirmation happens when mock payment succeeds.
-- Order composition: one order may contain multiple products. Inventory allocation is all-or-nothing: if every line cannot be held, the whole order fails.
-- Purchase limit: each product has a per-order quantity cap (for example, maximum 5).
-- Inventory lifecycle: checkout start creates a hold; successful mock payment confirms it; unpaid expiry releases it.
-- Hold expiry: 15 minutes. Cloud Scheduler triggers a periodic Cloud Run Job that releases unpaid expired holds.
-- Admin operations: product registration and stock ingestion use admin APIs protected by a simple API key.
-- Order email: mock only; log the confirmation email instead of sending it.
-- API contract: maintain an OpenAPI specification for the public and admin APIs.
+fresh-latch sells food products first-come-first-served. Its correctness invariant: held plus confirmed quantities never exceed stock. The canonical domain model and settled decisions live in `GLOSSARY.md`, `docs/adr/`, and the Linear spec (K98-45) with implementation tickets K98-46–56; treat those as the source of truth for specifics.
 
-## Portfolio deliverables
+Scope boundaries — don't expand without explicit instruction:
 
-The public deliverable is the GitHub repository, README, OpenAPI specification, and a verification report containing load-test results and the SQL used to validate inventory correctness.
+- API-only. The starter's Inertia/React files are scaffold residue; verify behavior with curl and k6.
+- Guest checkout by email only; no buyer authentication.
+- Mock payment and mock order email (log only); no real payment or mail delivery.
+- Multi-product orders allocate all-or-nothing; each product has a per-order quantity cap.
+- Checkout holds stock, mock payment confirms it, unpaid expiry releases it; admin APIs are API-key protected.
+- Maintain an OpenAPI specification for the public and admin APIs.
 
-## Load testing
+## Verification
 
-Use k6. Start at 1,000 concurrent buyers and increase in stages. Load tests should prove the no-overselling invariant under contention, including multi-product orders and expired-hold release.
+The public deliverable is the GitHub repository, README, OpenAPI specification, and a verification report proving the no-overselling invariant under k6 load. Scenario and staging details live in the tickets.
 
 ## Stack and commands
 
@@ -137,11 +131,7 @@ Read the matching skill before these kinds of work:
 
 ## Testing
 
-Before writing or editing tests, read `.agents/skills/testing-laravel-rust-apps/SKILL.md`.
-
-Lead with straightforward HTTP feature tests. Test observable behavior with the real test database and framework fakes; test the application rather than framework internals. Jobs, listeners, and scheduled logic get direct tests in their own files.
-
-Cover the product invariants directly: no overselling under concurrent holds, all-or-nothing multi-product orders, per-order quantity caps, mock payment success and failure, 15-minute hold expiry and release, and admin API-key protection.
+Test approach and strategy rules live in `docs/agents/testing.md`. Read it before writing or editing tests.
 
 ## Agent skills
 
