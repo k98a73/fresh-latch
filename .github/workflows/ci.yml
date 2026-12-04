@@ -13,6 +13,25 @@ concurrency:
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+    secrets:
+        name: Betterleaks
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
+            - uses: actions/setup-go@v7
+              with:
+                  go-version: '1.26.x'
+                  cache: false
+
+            - name: Install Betterleaks
+              run: go install github.com/betterleaks/betterleaks@v1.10.1
+
+            - name: Scan checked-out history
+              run: betterleaks git --log-opts='--diff-merges=remerge HEAD' --redact=100 --no-banner --verbose
+
     rust:
         name: Rust
         runs-on: ubuntu-latest
