@@ -30,6 +30,8 @@ supabase status --env --output-format text
 
 `.env` はアプリの設定ファイルです。まだなければ `cp .env.example .env` で作ります。`.env` を開き、`DB_CONNECTION=postgres` と `DATABASE_URL` を設定します。`DATABASE_URL=` の右側には、手順2で確認した `DB_URL` の値を入れます。
 
+公開環境では `APP_DEBUG=false` を設定します。詳細なエラー応答が必要な場合は、ローカル開発時に限り `.env` で `APP_DEBUG=true` を設定できます。
+
 `.env` の `APP_KEY` が空なら、`cargo run -- key:generate` でアプリ用の暗号化キーを作ります。その後、次のコマンドで開発用データベースに必要なテーブルを作ります。
 
 ```sh
