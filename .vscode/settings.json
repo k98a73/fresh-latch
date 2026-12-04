@@ -6,6 +6,8 @@
     "supabase",
     "tokio"
   ],
+  "diffEditor.hideOriginalLineNumbers": true,
+  "diffEditor.renderGutterMenu": false,
   "editor.bracketPairColorization.enabled": true,
   "editor.codeActionsOnSave": {
     "source.organizeImports": "explicit"
