@@ -145,7 +145,7 @@ Cover the product invariants directly: no overselling under concurrent holds, al
 
 ## Agent skills
 
-This repo carries agent skills in `.agents/skills/` (the canonical location). Tool-specific projections such as `.devin/skills/` may point there; edit `.agents/skills/` only.
+This repo carries agent skills in `.agents/skills/`.
 
 Per-repo configuration for the engineering skills lives in `docs/agents/`. Read the matching document before using one of these workflows:
 
