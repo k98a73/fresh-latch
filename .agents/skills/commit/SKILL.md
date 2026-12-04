@@ -1,11 +1,11 @@
 ---
 name: commit
-description: Create well-formed git commits using Conventional Commits prefixes with kebab-case subjects, splitting changes into atomic commits. Use whenever the user asks to commit changes, write commit messages, split or organize commits, or clean up a working tree — even if they just say "commit this", "コミットして", or "いい感じにコミットして".
+description: Create well-formed git commits using Conventional Commits prefixes with concise Japanese subjects, splitting changes into atomic commits. Use whenever the user asks to commit changes, write commit messages, split or organize commits, or clean up a working tree — even if they just say "commit this", "コミットして", or "いい感じにコミットして".
 ---
 
 # Commit
 
-Create commits that read well in history: one logical change per commit, with a Conventional Commits prefix and a kebab-case subject.
+Create commits that read well in history: one logical change per commit, with a Conventional Commits prefix and a concise Japanese subject.
 
 ## Step 1: Understand the working tree
 
@@ -39,7 +39,7 @@ Don't force splitting. A single coherent change is one commit even if it touches
 Format:
 
 ```
-<type>(<optional-scope>): <kebab-case-subject>
+<type>(<optional-scope>): <japanese-subject>
 
 <optional body>
 ```
@@ -59,20 +59,20 @@ Format:
 
 Choosing the right type matters more than it looks: tooling (changelog generators, semver automation) parses these prefixes, and readers scan them to triage history. When in doubt between `feat` and `fix`, ask whether the change corrects unintended behavior (`fix`) or adds intended behavior (`feat`).
 
-Breaking changes get `!` after the type (`feat!: drop-support-for-node-16`) or a `BREAKING CHANGE:` footer.
+Breaking changes get `!` after the type (`feat!: node16のサポートを削除`) or a `BREAKING CHANGE:` footer.
 
 ### Subject
 
-- Kebab-case, verb-first, imperative: `add-user-auth`, `fix-null-check-on-logout`, `extract-session-parser`
-- Around 50 characters or fewer; 72 is the hard limit. Long subjects get truncated in every UI that shows history.
-- No trailing period. Lowercase throughout (kebab-case implies this).
-- Say *what changed* in terms of intent, not mechanics — `validate-email-before-signup` rather than `add-if-statement-to-form`.
+Write the subject in concise Japanese:
 
-The verb-first imperative style keeps subjects parallel across history, so scanning `git log` reads like a list of what each commit does.
+- Start with what the commit does, in consistent verbal/nominal style: `ユーザー認証を追加`, `ログアウト時のnullチェックを修正`, `セッションパーサーを抽出`. Pick one style (e.g. 「〜を追加」「〜を修正」) and use it consistently across all commits — parallel phrasing makes `git log` scan like a uniform list of what each commit does.
+- Keep it short: Japanese characters are wide, so aim for roughly 30 characters or fewer. Long subjects get truncated in every UI that shows history.
+- No trailing 句点 (。). A commit subject is a title, not a sentence.
+- Say *what changed* in terms of intent, not mechanics — `サインアップ前にメールアドレスを検証` rather than `フォームにif文を追加`.
 
 ### Body (optional)
 
-Write a body when the *why* isn't obvious from the diff. The diff already shows what changed; the body is the only place future readers can learn why this approach was chosen, what alternatives were rejected, or what issue it addresses. Wrap at 72 characters, concise English, plain prose or bullets — no kebab-case here.
+Write a body when the *why* isn't obvious from the diff. The diff already shows what changed; the body is the only place future readers can learn why this approach was chosen, what alternatives were rejected, or what issue it addresses. Wrap at 72 characters, concise Japanese matching the subject's language, plain prose or bullets.
 
 Reference issues/PRs in the body or a footer (`Closes #123`).
 
@@ -81,9 +81,9 @@ Reference issues/PRs in the body or a footer (`Closes #123`).
 Present the full plan before touching anything — the user may have rules requiring confirmation for git mutations, and even without rules, the split is a judgment call they should be able to veto. Show it as a numbered list:
 
 ```
-1. refactor: extract-session-parser
+1. refactor: セッションパーサーを抽出
    src/session.ts, src/parser.ts (hunks 1-3)
-2. feat: validate-email-before-signup
+2. feat: サインアップ前にメールアドレスを検証
    src/signup.ts, src/signup.test.ts
 ```
 
