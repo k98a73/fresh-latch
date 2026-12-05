@@ -424,6 +424,31 @@ test("archives prior evidence when a critic assigns a fresh owner", () => {
   assert.deepEqual(errorsFor([finalClosure]), []);
 });
 
+test("preserves shared artifacts within an attempt when it is archived", () => {
+  const attempt = archivedAttempt({
+    local_checks: [
+      localCheck(),
+      localCheck("hunter-1", { invariant: "The route preserves stock on rejection." }),
+    ],
+  });
+  const current = unit({
+    status: attempt.status,
+    agent_id: attempt.agent_id,
+    reviewed_paths: attempt.reviewed_paths,
+    local_checks: attempt.local_checks,
+    unresolved: attempt.unresolved,
+  });
+  assert.deepEqual(errorsFor([current]), []);
+
+  const reassigned = unit({
+    attempts: [attempt],
+    wave: 2,
+    status: "in_progress",
+    agent_id: "hunter-2",
+  });
+  assert.deepEqual(errorsFor([reassigned]), []);
+});
+
 test("preserves candidate provenance when reassignment must be deferred", () => {
   const candidateAttempt = archivedAttempt({
     status: "candidate",
