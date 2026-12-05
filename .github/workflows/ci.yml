@@ -15,6 +15,7 @@ concurrency:
 jobs:
     secrets:
         name: Betterleaks
+        if: github.event_name == 'pull_request'
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v7
@@ -29,8 +30,9 @@ jobs:
             - name: Install Betterleaks
               run: go install github.com/betterleaks/betterleaks@v1.10.1
 
-            - name: Scan checked-out history
-              run: betterleaks git --log-opts='--diff-merges=remerge HEAD' --redact=100 --no-banner --verbose
+            - name: Scan pull request commits
+              # The checked-out PR merge commit has the base commit as its first parent.
+              run: betterleaks git --log-opts='--diff-merges=remerge HEAD^1..HEAD' --redact=100 --no-banner --verbose
 
     rust:
         name: Rust

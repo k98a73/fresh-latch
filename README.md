@@ -74,4 +74,5 @@ git config --local core.hooksPath .githooks
 
 - `cargo fmt` で Rust コードの書式を整えます。コミット前の `pre-commit` は、書式と、コミットに含める変更の余分な空白などを確認します。Betterleaks で、変更に秘密情報が含まれていないかも調べます。
 - プッシュ前の `pre-push` は、手元のコードに `cargo clippy --all-targets -- -D warnings` を実行します。Betterleaks で、プッシュするブランチやタグからたどれるコミット履歴も調べます。
-- GitHub Actions は、rustfmt と Clippy のチェック、PostgreSQL を使ったテスト、対象コミットからたどれる履歴の Betterleaks チェックを実行します。Betterleaks は、見つけた秘密情報の値を伏せて報告します。
+- GitHub の Push Protection は、対応する秘密情報を含むプッシュを受理する前にブロックします。
+- GitHub Actions は、rustfmt と Clippy のチェック、PostgreSQL を使ったテストを実行します。プルリクエストでは、Betterleaks がベースブランチに含まれていないコミットを検査し、見つけた秘密情報の値を伏せて報告します。
