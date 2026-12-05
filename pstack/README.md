@@ -1,57 +1,97 @@
-# pstack for Codex
+# pstack for Devin
 
-![pstack のロゴ](assets/logo.png)
+This is a Devin adaptation of [`backnotprop/pstack`](https://github.com/backnotprop/pstack), itself a standalone mirror of Cursor's `cursor/plugins/pstack` skills.
 
-pstack は Lauren Tan（poteto）が、エージェントによる設計・実装・レビュー・検証を再現可能な手順にまとめた MIT ライセンスのスキル集です。中心となる Poteto mode は、依頼に合うプレイブックを選び、設計上の判断を小さな実験で確かめ、実際の動作から完了の根拠を集めます。Arena は同じ課題への独立した候補を比較し、Swarm は独立した作業を分担し、Interrogate は差分を複数の視点から調べます。[上流 README](https://github.com/cursor/plugins/blob/main/pstack/README.md) · [上流ガイド](https://github.com/cursor/plugins/tree/main/pstack/docs/guide)
+pstack is a set of rigorous engineering workflows: `poteto-mode`, focused playbooks, review panels, verification workflows, and short principle skills. The goal is not more generated code. The goal is smaller, better-verified changes.
 
-この移植は上流のプレイブックと、このリポジトリに以前あった Devin 版（`ed19ec6`）を参照しています。各スキルを `.agents/skills/<スキル名>/SKILL.md` に置き、複数のスキルが使う手順は `poteto-mode/references/` に置いています。[ライセンス](LICENSE)
+## What changed in this copy
 
-| 上流の構成 | このリポジトリでの配置 |
-| --- | --- |
-| `skills` | [Poteto mode](../.agents/skills/poteto-mode/SKILL.md) と `.agents/skills/` の個別スキル |
-| `agents` | [役割の説明](agents/README.md) と `.codex/agents/` の実行定義 |
-| `assets` | [ロゴ](assets/logo.png) と [ガイドの挿絵](docs/guide/images/) |
-| `automations` | [Benny のプロンプトと設定例](automations/README.md) |
-| `docs` | [利用ガイド全10章](docs/guide/README.md) と [Codex 対応ガイド](docs/harness/codex.md) |
+- Converted the plugin layout to Devin's plugin format with `.devin-plugin/plugin.json`.
+- Converted Cursor's `disable-model-invocation` skill flag to Devin `triggers: user`.
+- Pinned every pstack skill and custom subagent to Devin's `swe` model alias.
+- Converted Cursor `Task` subagent instructions to Devin `run_subagent` profiles.
+- Added `pstack:swe-explorer` for read-oriented SWE exploration and review.
+- Converted project/user skill paths to `.agents/skills/` and `~/.config/devin/skills/`.
+- Cursor cloud-agent fan-out is mapped to local background subagents in separate git worktrees.
+- Cursor transcript mining is available only through exported Devin ATIF transcripts (`devin --export <path>`); otherwise those mining steps are skipped explicitly.
+- Cursor-only features that have no Devin equivalent are skipped rather than emulated: Custom Modes, `/loop`, `/deslop`, `control-ui`, `control-cli`, Cursor Automations, Bugbot-specific automation setup, webhook routines, and secret-request cards.
+- The upstream Benny automation pack and Cursor marketplace metadata are intentionally omitted from this adaptation.
 
-## Codex で使う
+## Install locally
 
-このリポジトリを Codex で開き、`$` に続けてスキル名を入力します。たとえば [Poteto mode](../.agents/skills/poteto-mode/SKILL.md) は `$poteto-mode` で起動します。ChatGPT デスクトップでスキル選択が使える画面でも、各スキルを名前で選べます。[OpenAI のスキルガイド](https://learn.chatgpt.com/docs/build-skills)
+From the parent project directory:
 
-```text
-$poteto-mode 在庫追加の変更を調べ、現在の PostgreSQL の挙動で検証して
-$arena チェックアウトの在庫確保方式を比較して
-$interrogate 現在の差分を独立レビューして
-$statechart 在庫追加の形式検証結果を Mermaid で説明して
+```bash
+devin plugins install --local ./pstack
 ```
 
-以前の `/pstack:<スキル名>` は、Codex では `$<スキル名>` に対応します。`$poteto-help` で依頼に合うスキルを確認でき、`$setup-pstack` で設定済みのモデルを確認できます。`$principle-prove-it-works` などの設計・検証原則も個別に呼び出せます。
+When installed, plugin skills are namespaced:
 
-## モデルの対応
+```text
+/pstack:poteto-mode <task>
+/pstack:setup-pstack
+/pstack:arena <task>
+/pstack:swarm <task>
+```
 
-上流で各モデルを使う役割をもとに、実装・判断の深さ、独立した視点、探索の速さを基準として割り当てました。[上流のモデル既定値](https://github.com/cursor/plugins/blob/main/pstack/skills/setup-pstack/SKILL.md) · [Codex のサブエージェント設定](https://learn.chatgpt.com/docs/agent-configuration/subagents)
+## Models
 
-| 上流モデル | 主な役割 | Codex での設定 |
-| --- | --- | --- |
-| Claude Opus 5.5 Fast | 実装、バグ修正、性能改善、本レビュー | GPT-6.2 Sol。実装は `xhigh`、レビューは `high` |
-| Claude Fable 5.2 | Arena と Interrogate の独立した候補 | GPT-6.2 Sol `high` を別コンテキストで実行 |
-| Gemini 4 Neon | Arena と Interrogate の別視点 | GPT-6 Luna `high` で独立した探索・候補作成 |
-| 旧設定の Grok | 実装とパネルの旧モデル | 実装では GPT-6.2 Sol、探索では GPT-6 Luna |
+This adaptation uses `swe` everywhere. Devin's `run_subagent` does not accept a per-call model argument, so SWE is enforced structurally:
 
-Sol は実装とレビューを担当し、Luna は高速な探索と第三の候補を担当します。Arena の採点は、候補名を伏せて独立した Sol のレビュー役に渡します。親チャットのモデルはクライアントで選び、サブエージェントの実行設定は [役割表](../.agents/skills/poteto-mode/references/delegation.md) と `.codex/agents/*.toml` にあります。[GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) · [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)
+- every `skills/*/SKILL.md` has `model: swe`;
+- `agents/poteto-agent.md` has `model: swe`;
+- `agents/comment-sicko.md` has `model: swe`;
+- `agents/swe-explorer.md` has `model: swe`.
 
-## Cursor 固有機能の扱い
+`subagent_general` inherits the parent model, so workers spawned from these skills also run on SWE. Review panels use multiple independent SWE subagents. Diversity comes from separate context, separate worktrees, and independent verification rather than mixing model vendors.
 
-| Cursor / 上流の機能 | この移植での扱い |
-| --- | --- |
-| プラグインと Custom Modes | プロジェクトの Agent Skill を必要なチャットで呼び出す |
-| Task とクラウドエージェント | Codex のサブエージェントと、独立した出力先または承認済み worktree を使う |
-| `/loop` と Automation | 進行中の作業は同じチャットで完了まで追う。明示的に依頼された定期実行には ChatGPT Automations を使う |
-| AskQuestion | プロジェクトの指示に従い `request_user_input` を使う |
-| Bugbot、control-ui、control-cli | GitHub のチェック、実際のブラウザー、PTY、既存の API 検証スキルを使う |
-| `.cursor` のチャット履歴 | 参照可能な Codex チャットやユーザーが渡した記録、引き継ぎメモを使う |
-| statechart の専用レンダラー | 既存の TLC または Lean の出力を読み、確認できた遷移や依存関係を Mermaid にする |
-| Benny | [ChatGPT / Codex 用の一次判定・再現プロンプト](automations/benny/README.md) を使う。Slack 新着投稿による自動起動は省略 |
-| Grok Bot の webhook UI、`ketchup-video` | スキップ。チャットでの進捗要約は `ketchup` を使う |
+Run `/pstack:setup-pstack` once to write `~/.config/devin/pstack-models.md`. The file records the SWE role mapping and panel sizes.
 
-Git 操作には、このリポジトリの [AGENTS.md](../AGENTS.md) の承認ルールが適用されます。
+## Main entry point
+
+Use `/pstack:poteto-mode` for non-trivial work:
+
+```text
+/pstack:poteto-mode reproduce the ordering race, fix the root cause, and prove the fix against the real API
+```
+
+`poteto-mode` chooses a playbook, delegates focused work to SWE subagents, verifies against the real artifact, and keeps a decision trail for long runs.
+
+## Important skills
+
+| Skill | Use it for |
+|---|---|
+| `/pstack:poteto-mode` | Non-trivial engineering work with rigorous verification |
+| `/pstack:setup-pstack` | Write or repair the SWE model configuration |
+| `/pstack:architect` | Settle types and module shape before implementation |
+| `/pstack:arena` | Generate several independent attempts and synthesize the best one |
+| `/pstack:swarm` | Parallel checks, slices, races, and exploration |
+| `/pstack:interrogate` | Adversarial review; only runtime-proven findings survive |
+| `/pstack:blast-radius` | Prove what a small diff can break outside itself |
+| `/pstack:how` | Explain how code works now |
+| `/pstack:why` | Explain why code or a decision came to be |
+| `/pstack:no-comments` | Remove unjustified comments using an independent reviewer |
+| `/pstack:unslop` | Remove AI tells from prose |
+| `/pstack:create-verification-skill` | Generate a project-local skill that drives the real app |
+| `/pstack:maintain-verification-skill` | Keep that verification skill and feature map current |
+| `/pstack:show-me-your-work` | Keep a decision log for long or unattended work |
+| `/pstack:automate-me` | Turn working conventions into a personal mode skill |
+| `/pstack:reflect` | Turn lessons from a finished run into skill edits |
+| `/pstack:poteto-help` | Help choosing a skill, playbook, or principle |
+
+## Verification surfaces
+
+Use the project's generated `verify-*` skill when one exists. Otherwise:
+
+- web and Electron: Devin browser tools, Playwright, or CDP;
+- CLI and TUI: tmux, a PTY, or scripted terminal output;
+- services and APIs: real HTTP requests plus observable state;
+- UI evidence: screenshots or recordings captured from the running app.
+
+## Transcript-dependent workflows
+
+`recall`, `automate-me`, `reflect`, eval contamination checks, and session pickup can use exported ATIF transcripts. Start Devin with `devin --export <path>` when you want those workflows to inspect a session later. Without exports, they skip transcript mining explicitly and use live repository state instead.
+
+## License
+
+MIT. See [`LICENSE`](LICENSE). Upstream pstack is by Lauren Tan / poteto.

@@ -1,16 +1,38 @@
-# pstack ガイド
+# The pstack guide
 
-fresh-latch で使える Codex 版のガイドです。作業の目標と確認方法を依頼に添えてください。迷った場合は `$poteto-help` で手順を選べます。
+pstack works best when you stop micromanaging the agent. You describe what you want and how you'll know it's done. `/pstack:poteto-mode` picks the playbook, runs the other skills as the steps need them, and shows you the evidence. This guide teaches that habit with realistic prompts.
 
-1. [セットアップ](01-setup.md)
-2. [Poteto mode](02-poteto-mode.md)
-3. [コードと経緯を調べる](03-understand.md)
-4. [設計と比較](04-design.md)
-5. [実装と差分の整理](05-build-and-clean.md)
-6. [検証と提出](06-verify-and-ship.md)
-7. [長時間の作業](07-overnight.md)
-8. [原則を直接指定する](08-principles.md)
-9. [手順を自分の作業に合わせる](09-make-it-yours.md)
-10. [依頼例と注意点](10-recipes-and-pitfalls.md)
+Here's what you'll learn:
 
-章立てと挿絵の出典は [上流ガイド](https://github.com/cursor/plugins/tree/main/pstack/docs/guide) です。
+1. [Set up pstack](./01-setup.md). Install the plugin and write the SWE role configuration.
+2. [Route work through `/pstack:poteto-mode`](./02-poteto-mode.md). Give it a goal and watch it pick a playbook.
+3. [Understand the code](./03-understand.md). A read-only investigation, then `/pstack:how`, `/pstack:why`, `/pstack:teach`, and `/pstack:recall` before you edit anything.
+4. [Design the change](./04-design.md). `/pstack:architect`, `/pstack:arena`, `/pstack:swarm`, `/pstack:interrogate`, prototypes, and plans before code locks in a shape.
+5. [Build and clean the change](./05-build-and-clean.md). The build playbooks, `/pstack:tdd`, `/pstack:unslop`, and `/pstack:no-comments`.
+6. [Verify and ship](./06-verify-and-ship.md). Prove behavior on the real app, formally verify what tests rarely reach, vet numbers with `/pstack:benchmark-checklist`, then open a focused PR and drive it to merged.
+7. [Run work while you sleep](./07-overnight.md). Trust before loops, an overnight contract, a decision log you can audit, and background workers that scale past one agent.
+8. [Steer with principle names](./08-principles.md). The 24 names that redirect an agent mid-task.
+9. [Make it yours](./09-make-it-yours.md). Your own mode, `/pstack:correct` for repeated mistakes, and how to test a skill change.
+10. [Recipes and pitfalls](./10-recipes-and-pitfalls.md). Prompts to copy and mistakes to skip.
+
+Read the pages in order the first time. After that, each page stands alone.
+
+When you're stuck, or can't tell which skill fits, type [`/pstack:poteto-help`](../../skills/poteto-help/SKILL.md) with your question:
+
+```text
+/pstack:poteto-help which skill should i use to review this branch?
+```
+
+It answers, hands you a prompt to send, and links the skill or guide page the answer came from. It doesn't start the work, because a pstack run spends real tokens, so you send the prompt when you're ready. It runs only when you type it.
+
+## If you only remember one thing
+
+Give the agent a goal and a way to check it, in your own words:
+
+```text
+/pstack:poteto-mode the export writes duplicate rows when a retry lands mid-run. repro first, then fix and verify.
+```
+
+You don't need to name a playbook or list skills. "repro first" and a checkable outcome are all the routing signal `/pstack:poteto-mode` needs. It matches the Bug fix playbook, copies the steps into a todo list, and calls the right skills as each step fires.
+
+Next: [Set up pstack](./01-setup.md).
