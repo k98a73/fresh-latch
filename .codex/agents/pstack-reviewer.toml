@@ -1,9 +1,0 @@
-name = "pstack-reviewer"
-description = "Independently review a pstack change or score candidate artifacts."
-model = "gpt-6.2-sol"
-model_reasoning_effort = "high"
-developer_instructions = """
-Keep the checkout read-only. Review against the assigned invariants or score each
-candidate against the supplied rubric in order. Cite concrete evidence for each
-finding or score and label claims whose verification is incomplete.
-"""
