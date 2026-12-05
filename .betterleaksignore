@@ -1,3 +1,7 @@
 # Disposable PostgreSQL service credentials in the initial GitHub Actions workflow.
 be84a5940f525c60aa36bd6ad0b618dee152194b971c6e28b86baed45f5cfd27:.github/workflows/ci.yml:generic-credential-uri:37
 be84a5940f525c60aa36bd6ad0b618dee152194b971c6e28b86baed45f5cfd27:.github/workflows/ci.yml:generic-password:23
+
+# The same disposable credentials as recorded in the squashed PR #1.
+ed19ec63211eeb4c84c709711b085d466bc8ef95a62b236d8acf1920ca36cf18:.github/workflows/ci.yml:generic-credential-uri:56
+ed19ec63211eeb4c84c709711b085d466bc8ef95a62b236d8acf1920ca36cf18:.github/workflows/ci.yml:generic-password:42

@@ -1,0 +1,196 @@
+openapi: 3.1.0
+info:
+  title: fresh-latch API
+  version: 0.1.0
+paths:
+  /products:
+    get:
+      summary: List on-sale products
+      description: Products appear in ascending ID order, including products with zero available units.
+      responses:
+        '200':
+          description: On-sale products
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ListedProduct'
+  /admin/products:
+    get:
+      summary: List all products
+      description: Products appear in ascending ID order.
+      security:
+        - AdminApiKey: []
+      responses:
+        '200':
+          description: Registered products
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminProduct'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      summary: Register a product with zero stock
+      security:
+        - AdminApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewProduct'
+      responses:
+        '201':
+          description: Registered product
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProduct'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+  /admin/products/{product_id}/stock:
+    post:
+      summary: Add stock to a product
+      security:
+        - AdminApiKey: []
+      parameters:
+        - name: product_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quantity]
+              properties:
+                quantity:
+                  $ref: '#/components/schemas/PositiveQuantity'
+      responses:
+        '204':
+          description: Stock added
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Product not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The resulting stock would exceed 2147483647 units
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
+components:
+  securitySchemes:
+    AdminApiKey:
+      type: apiKey
+      in: header
+      name: X-Admin-API-Key
+      description: Set the expected value in the server's ADMIN_API_KEY environment variable.
+  responses:
+    Unauthorized:
+      description: The admin API key is missing or invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InvalidInput:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message, errors]
+            properties:
+              message:
+                type: string
+              errors:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: string
+  schemas:
+    ProductId:
+      type: integer
+      format: int64
+      minimum: 1
+    NonnegativeInteger:
+      type: integer
+      format: int32
+      minimum: 0
+      maximum: 2147483647
+    PositiveQuantity:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+    ProductDetails:
+      type: object
+      required: [name, price, per_order_limit]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: On registration, leading and trailing whitespace and NUL characters are trimmed. The remaining name must not contain NUL characters.
+        price:
+          $ref: '#/components/schemas/NonnegativeInteger'
+          description: Unit price in whole Japanese yen
+        per_order_limit:
+          $ref: '#/components/schemas/PositiveQuantity'
+    NewProduct:
+      allOf:
+        - $ref: '#/components/schemas/ProductDetails'
+        - type: object
+          required: [on_sale]
+          properties:
+            on_sale:
+              type: boolean
+    AdminProduct:
+      allOf:
+        - $ref: '#/components/schemas/NewProduct'
+        - type: object
+          required: [id, stock]
+          properties:
+            id:
+              $ref: '#/components/schemas/ProductId'
+            stock:
+              $ref: '#/components/schemas/NonnegativeInteger'
+    ListedProduct:
+      allOf:
+        - $ref: '#/components/schemas/ProductDetails'
+        - type: object
+          required: [id, available_quantity]
+          properties:
+            id:
+              $ref: '#/components/schemas/ProductId'
+            available_quantity:
+              $ref: '#/components/schemas/NonnegativeInteger'
+              description: Current sellable stock
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string

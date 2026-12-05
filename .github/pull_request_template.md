@@ -25,6 +25,12 @@
 - [ ] `cargo fmt --check`
 - [ ] `cargo clippy --all-targets -- -D warnings`
 - [ ] `cargo test`（PostgreSQL）
+- [ ] `no-comments`を実行
+- [ ] `verify-startform`を実行
+- [ ] `verify-submission-validation`を実行
+- [ ] `maintain-verification-skill`を実行(更新不要の場合もチェック)
+- [ ] `maintain-formal-verification-skill`を実行(更新不要の場合もチェック)
+- [ ] `security-audit`を実行
 
 <!-- 該当するチェックを実行し、未実施の項目があれば理由を記載する。 -->
 

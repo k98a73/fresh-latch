@@ -10,7 +10,11 @@ pub fn configure() -> ApplicationBuilder {
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
         .with_routing(|routing, _| {
-            routing.api(routes::api::routes).health("/up");
+            routing
+                .api(routes::api::routes)
+                .api(routes::catalog::routes)
+                .api_prefix("")
+                .health("/up");
         })
 }
 

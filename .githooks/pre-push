@@ -13,4 +13,8 @@ done
 [ "$#" -gt 0 ] || exit 0
 
 betterleaks git --log-opts="--diff-merges=remerge $*" --redact=100 --no-banner --verbose
+
+if ! command -v cargo >/dev/null 2>&1; then
+    export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+fi
 cargo clippy --all-targets -- -D warnings

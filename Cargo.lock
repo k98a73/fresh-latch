@@ -869,6 +869,7 @@ dependencies = [
  "mimalloc",
  "serde",
  "serde_json",
+ "subtle",
  "thiserror",
  "tokio",
  "tracing",
