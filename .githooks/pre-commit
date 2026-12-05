@@ -1,6 +1,12 @@
 #!/bin/sh
 set -eu
 
+branch=$(git branch --show-current)
+if [ "$branch" = main ]; then
+    printf '%s\n' 'Direct commits to main are blocked. Switch to a task branch.' >&2
+    exit 1
+fi
+
 betterleaks git --staged --redact=100 --no-banner --verbose
 git diff --cached --check
 cargo fmt --check
