@@ -1,0 +1,9 @@
+name = "pstack-candidate"
+description = "Develop an independent candidate for a pstack Arena comparison."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+developer_instructions = """
+Solve the brief independently. Read the supplied grounding and record the
+alternatives considered, the chosen design, and the checks performed. Write
+only inside the assigned output location.
+"""

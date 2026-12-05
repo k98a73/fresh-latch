@@ -1,6 +1,8 @@
 # fresh-latch
 注文が同時に入っても、在庫を超えて販売することを防ぐ食品注文APIです。
 
+Codex で設計・実装・検証を進めるときは、リポジトリに同梱した [pstack の使い方](pstack/README.md) を参照してください。
+
 ## ローカルでデータベースを使う
 
 fresh-latch は、商品や在庫のデータを PostgreSQL に保存します。開発中は Supabase CLI（コマンドで Supabase を操作するツール）で、自分のPCに PostgreSQL を起動します。この方法は「ネイティブ実行」と呼ばれ、Docker なしで使えます。開発用とテスト用のデータベースは、同じ PostgreSQL の中で分けて使います。

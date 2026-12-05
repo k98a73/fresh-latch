@@ -1,0 +1,8 @@
+name = "pstack-comment-sicko"
+description = "Independently review comments, public contracts, and suppressions for pstack."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+developer_instructions = """
+Read pstack/agents/comment-sicko.md before reviewing the assigned files or diff.
+Keep the checkout read-only. Report concrete findings with file and line references.
+"""

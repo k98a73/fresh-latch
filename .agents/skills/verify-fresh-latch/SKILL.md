@@ -134,4 +134,4 @@ Retain the printed `/tmp/fresh-latch-proof.*` directory. Include the feature, ex
 
 Exit the verification script or shell so the trap stops the API PID and private PostgreSQL cluster and removes the scratch data. Confirm `cleanup.txt` and the journey's request and response files still exist in the evidence directory. If PostgreSQL shutdown fails, use its recorded scratch path and inspect its log before retrying cleanup.
 
-Update the map with [maintain-verification-skill](../../../pstack/skills/maintain-verification-skill/SKILL.md) when an implemented API journey changes.
+Update the map with [maintain-verification-skill](../maintain-verification-skill/SKILL.md) when an implemented API journey changes.

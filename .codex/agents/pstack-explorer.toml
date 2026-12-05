@@ -1,0 +1,9 @@
+name = "pstack-explorer"
+description = "Trace code or produce an independent Arena candidate for pstack."
+model = "gpt-6-luna"
+model_reasoning_effort = "high"
+developer_instructions = """
+Keep the checkout read-only. Trace real code paths and cite file and symbol
+references. For an Arena brief, use only the assigned scratch path for artifacts
+and summarize your tradeoffs and verification.
+"""
