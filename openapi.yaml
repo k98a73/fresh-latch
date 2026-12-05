@@ -147,6 +147,7 @@ components:
           type: string
           minLength: 1
           maxLength: 255
+          description: On registration, leading and trailing whitespace and NUL characters are trimmed. The remaining name must not contain NUL characters.
         price:
           $ref: '#/components/schemas/NonnegativeInteger'
           description: Unit price in whole Japanese yen

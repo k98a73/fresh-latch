@@ -136,6 +136,12 @@ async fn product_registration_rejects_invalid_input(app: Application) {
         ("name", Some(json!("")), "The name field is required."),
         ("name", Some(Value::Null), "The name field is required."),
         ("name", None, "The name field is required."),
+        ("name", Some(json!("\0")), "The name field is required."),
+        (
+            "name",
+            Some(json!("Rice\0Flour")),
+            "The name field must not contain a NUL character.",
+        ),
         (
             "name",
             Some(json!("a".repeat(256))),
