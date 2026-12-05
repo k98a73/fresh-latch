@@ -100,7 +100,7 @@ async fn admin_can_register_a_product_and_add_stock(app: Application) {
 async fn public_catalog_lists_only_on_sale_products_even_if_sold_out(app: Application) {
     // Given: An empty catalog, then a sold-out on-sale product and a stocked off-sale product.
     // When: A buyer and the admin list products.
-    // Then: The buyer sees only the on-sale product and the admin sees both.
+    // Then: The buyer sees only the on-sale product, and the admin sees both in a no-store response.
     app.get("/products").await.assert_ok().assert_exact_json(json!([]));
 
     let on_sale = register_product(&app, "Rice", true).await;
@@ -113,17 +113,22 @@ async fn public_catalog_lists_only_on_sale_products_even_if_sold_out(app: Applic
         .assert_status(204);
     off_sale["stock"] = json!(3);
 
-    app.get("/products").await.assert_ok().assert_exact_json(json!([{
-        "id": on_sale["id"],
-        "name": "Rice",
-        "price": 500,
-        "per_order_limit": 2,
-        "available_quantity": 0
-    }]));
+    app.get("/products")
+        .await
+        .assert_ok()
+        .assert_header_missing("cache-control")
+        .assert_exact_json(json!([{
+            "id": on_sale["id"],
+            "name": "Rice",
+            "price": 500,
+            "per_order_limit": 2,
+            "available_quantity": 0
+        }]));
     app.get(ADMIN_PRODUCTS)
         .header(KEY_HEADER, ADMIN_KEY)
         .await
         .assert_ok()
+        .assert_header("cache-control", "no-store")
         .assert_exact_json(json!([on_sale, off_sale]));
 }
 

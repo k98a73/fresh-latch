@@ -25,6 +25,12 @@ paths:
       responses:
         '200':
           description: Registered products
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                const: no-store
           content:
             application/json:
               schema:
