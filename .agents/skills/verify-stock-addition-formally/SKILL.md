@@ -15,11 +15,11 @@ Use Java 25 and the [TLA+ tools 1.7.4 release jar](https://github.com/tlaplus/tl
 bash .agents/skills/verify-stock-addition-formally/scripts/check.sh
 ```
 
-The script verifies the jar checksum, runs TLC in a scratch directory, and returns its exit status. A clean run checks `NoDatabaseOverflow` and reports 13 distinct states. Use [statechart](../statechart/SKILL.md) to interpret the result. Copy [the model](scripts/StockAddition.tla) and [the TLC configuration](scripts/StockAddition.cfg) to a scratch directory and use [the stock view](scripts/stock-view.mjs) to label steps in the chart.
+The script verifies the jar checksum, runs TLC in a scratch directory, and returns its exit status. A clean run checks `NoDatabaseOverflow` and reports 13 distinct states. Use [statechart](../../../pstack/skills/statechart/SKILL.md) to interpret the result. Copy [the model](scripts/StockAddition.tla) and [the TLC configuration](scripts/StockAddition.cfg) to a scratch directory and use [the stock view](scripts/stock-view.mjs) to label steps in the chart.
 
 ## Coverage and sync
 
-Synced to commit `b757d7b09a0980bfeec2c07fcdf883520d9c5ed84920c9f61adb6715693a34df`. Review the working-tree diff against that commit for these paths and check any change to the locked Laravel for Rust version or PostgreSQL transaction isolation.
+Synced to commit `17af9410984d40cddedb4b9639e9ed8ea596396809791471c7bc9c2cab72169f`. Review the working-tree diff against that commit for these paths and check any change to the locked Laravel for Rust version or PostgreSQL transaction isolation.
 
 | Code | Model |
 | --- | --- |
@@ -34,7 +34,7 @@ The model explores both executions of two requests of one unit each against one 
 
 ## Investigate a failure and update the model
 
-Read the counterexample path using [statechart](../statechart/SKILL.md). Replay it against the endpoint and a disposable PostgreSQL cluster. Register an on-sale Product, seed the starting Stock through the admin endpoint, send the two additions, then check both responses and the final catalog quantity. When the real behavior disagrees, check the model's statement boundary, current-row predicate, and isolation assumptions first.
+Read the counterexample path using [statechart](../../../pstack/skills/statechart/SKILL.md). Replay it against the endpoint and a disposable PostgreSQL cluster. Register an on-sale Product, seed the starting Stock through the admin endpoint, send the two additions, then check both responses and the final catalog quantity. When the real behavior disagrees, check the model's statement boundary, current-row predicate, and isolation assumptions first.
 
 To verify that the property detects a regression, copy `scripts/` to a scratch directory and set `CheckStockLimit = FALSE` in its `StockAddition.cfg`. Run the copied `check.sh`. TLC reports that the first addition reaches 2,147,483,647 and the second reaches `DatabaseOverflow`. The corresponding scratch application change removes the `Product::stock.le(i32::MAX - input.quantity)` filter in `store`. Replaying with a Product seeded to 2,147,483,646 produces HTTP 204 and HTTP 500 instead of HTTP 204 and HTTP 409. Stock stays at the maximum in both cases.
 

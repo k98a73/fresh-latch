@@ -2,7 +2,7 @@ name: CI
 
 on:
     push:
-        branches: [main, master, 0.x]
+        branches: ['**']
     pull_request:
 
 permissions:
@@ -75,3 +75,88 @@ jobs:
 
             - name: Test
               run: cargo test
+
+    deploy:
+        name: Deploy to Cloud Run
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        needs: rust
+        runs-on: ubuntu-latest
+        environment: production
+        timeout-minutes: 45
+        permissions:
+            contents: read
+            id-token: write
+        concurrency:
+            group: cloud-run-production
+            cancel-in-progress: false
+        env:
+            GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+            GCP_REGION: ${{ vars.GCP_REGION }}
+            GCP_ARTIFACT_REPOSITORY: ${{ vars.GCP_ARTIFACT_REPOSITORY }}
+            GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+            GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+            CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
+            APP_URL: ${{ vars.APP_URL }}
+            CLOUD_RUN_SERVICE: fresh-latch
+            CLOUD_RUN_MIGRATION_JOB: fresh-latch-migrate
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Build release image
+              run: |
+                  for name in GCP_PROJECT_ID GCP_REGION GCP_ARTIFACT_REPOSITORY \
+                      GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT \
+                      CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT APP_URL; do
+                      if [[ -z "${!name}" ]]; then
+                          echo "::error::Missing production Actions variable: $name"
+                          exit 1
+                      fi
+                  done
+                  registry="${GCP_REGION}-docker.pkg.dev"
+                  image="$registry/$GCP_PROJECT_ID/$GCP_ARTIFACT_REPOSITORY/$CLOUD_RUN_SERVICE:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+                  docker build --tag "$image" .
+                  printf 'REGISTRY=%s\nIMAGE=%s\n' "$registry" "$image" >> "$GITHUB_ENV"
+
+            - uses: google-github-actions/auth@v3
+              with:
+                  project_id: ${{ env.GCP_PROJECT_ID }}
+                  workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+                  service_account: ${{ env.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+            - uses: google-github-actions/setup-gcloud@v3
+
+            - name: Deploy and check health
+              run: |
+                  main=$(git ls-remote origin refs/heads/main)
+                  if [[ "${main%%$'\t'*}" != "$GITHUB_SHA" ]]; then
+                      echo 'Skipping deploy because main has moved.'
+                      exit 0
+                  fi
+
+                  gcloud auth configure-docker "$REGISTRY" --quiet
+                  docker push "$IMAGE"
+
+                  gcloud run jobs deploy "$CLOUD_RUN_MIGRATION_JOB" \
+                      --project="$GCP_PROJECT_ID" --region="$GCP_REGION" \
+                      --image="$IMAGE" --service-account="$CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT" \
+                      --command=/app/fresh-latch --args=migrate,--force,--no-interaction \
+                      --tasks=1 --max-retries=0 --task-timeout=300s \
+                      --set-env-vars='APP_ENV=production,APP_DEBUG=false,DB_CONNECTION=postgres' \
+                      --set-secrets='APP_KEY=fresh-latch-app-key:latest,DATABASE_URL=fresh-latch-database-url:latest' \
+                      --execute-now --wait --quiet
+
+                  gcloud run deploy "$CLOUD_RUN_SERVICE" \
+                      --project="$GCP_PROJECT_ID" --region="$GCP_REGION" \
+                      --image="$IMAGE" --service-account="$CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT" \
+                      --port=8080 --no-invoker-iam-check \
+                      --startup-probe='httpGet.path=/up,httpGet.port=8080' \
+                      --set-env-vars="APP_ENV=production,APP_DEBUG=false,DB_CONNECTION=postgres,APP_URL=$APP_URL" \
+                      --set-secrets='APP_KEY=fresh-latch-app-key:latest,DATABASE_URL=fresh-latch-database-url:latest,ADMIN_API_KEY=fresh-latch-admin-api-key:latest' \
+                      --quiet
+
+                  url=$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
+                      --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --format='value(status.url)')
+                  status=$(curl --silent --show-error --fail --retry 8 --retry-all-errors \
+                      --retry-max-time 120 --max-time 15 --output /dev/null --write-out '%{http_code}' "$url/up")
+                  printf 'Cloud Run /up returned HTTP %s\n' "$status"
+                  [[ "$status" == 200 ]]

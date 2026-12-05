@@ -8,6 +8,15 @@
 
 -
 
+## 動作イメージ
+
+<!-- 変更後の振る舞いが一目で分かる図や画像を添付する。該当しない場合はこの見出しごと削除する。
+     形式検証(TLA+ など)の状態遷移図は mermaid の ```mermaid stateDiagram-v2``` ブロックで
+     GitHub 上にレンダリングさせる。状態名と遷移ラベルは日本語にし、検証したスキル名と
+     探索した状態数・違反の有無を図の前の一文に添える。
+     UI や API レスポンスの変更は、変更前後のスクリーンショットや curl 出力を画像・
+     コードブロックで添付する。図が複数ある場合は、この見出しの下に小見出しで分ける。 -->
+
 ## 影響範囲
 
 <!-- 影響する公開 API・管理 API、DB、定期ジョブなどを記載する。
@@ -26,8 +35,8 @@
 - [ ] `cargo clippy --all-targets -- -D warnings`
 - [ ] `cargo test`（PostgreSQL）
 - [ ] `no-comments`を実行
-- [ ] `verify-startform`を実行
-- [ ] `verify-submission-validation`を実行
+- [ ] `verify-fresh-latch`を実行
+- [ ] `verify-stock-addition-formally`を実行
 - [ ] `maintain-verification-skill`を実行(更新不要の場合もチェック)
 - [ ] `maintain-formal-verification-skill`を実行(更新不要の場合もチェック)
 - [ ] `security-audit`を実行
@@ -36,4 +45,8 @@
 
 ## 関連リンク
 
-<!-- 関連する Linear チケット、ADR、k6 検証レポートへのリンクを記載する。 -->
+<!--
+この PR のマージで完了する Linear Issue は、コメントの外に `Closes ISSUE_ID` と記載する。
+親仕様や参照先など、ステータスを変更しない Issue は `Relates to ISSUE_ID` と記載する。
+ISSUE_ID は実際の ID に置き換える。該当する ADR や k6 検証レポートへのリンクも記載する。
+-->

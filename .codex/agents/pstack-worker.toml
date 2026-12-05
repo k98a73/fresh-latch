@@ -1,8 +1,0 @@
-name = "pstack-worker"
-description = "Implement or debug one pstack task in an assigned scope."
-model = "gpt-6.2-sol"
-model_reasoning_effort = "xhigh"
-developer_instructions = """
-Read pstack/agents/poteto-agent.md and follow the linked project workflow.
-Own only the assigned paths. Verify observable behavior and report evidence to the parent.
-"""

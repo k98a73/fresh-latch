@@ -27,6 +27,7 @@ When you ask the user a question that involves a choice:
 
 ## Git workflow
 
+- **Before the first file edit for an implementation task**, run `git branch --show-current` and confirm the checkout is on the task branch. If it prints `main` or nothing (detached HEAD), keep the work read-only until the user approves switching to a task branch. Verify the active branch again after switching.
 - **Ask the user before every state-changing Git operation** — creating a branch, `git commit`, `git push`, PR creation/merge, merge, rebase, and reset all require explicit confirmation first; state the exact command and wait for approval. Read-only inspection needs no confirmation.
 - Never create a branch unless the user explicitly asks for one.
 - Before a state-changing Git operation or drafting a PR body, read the [Git workflow guide](docs/agents/git-workflow.md).
