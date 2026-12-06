@@ -119,20 +119,20 @@ async fn payment_rejects_terminal_and_expired_orders_with_a_conflict(app: Applic
         .json(json!({ "email": "buyer@example.com", "outcome": "failure" }))
         .await
         .assert_ok();
-    let expired = create!(Order {
+    let expired_status = create!(Order {
         email: "buyer@example.com",
         status: OrderStatus::Expired,
         expires_at: laravel::now().plus(15.minutes()),
     })
     .await?;
-    let stale = create!(Order {
+    let past_deadline = create!(Order {
         email: "buyer@example.com",
         status: OrderStatus::Pending,
         expires_at: laravel::now().minus(1.minutes()),
     })
     .await?;
 
-    for order_id in [confirmed, failed, expired.id, stale.id] {
+    for order_id in [confirmed, failed, expired_status.id, past_deadline.id] {
         for outcome in ["success", "failure"] {
             app.post(payment_url(order_id))
                 .json(json!({ "email": "buyer@example.com", "outcome": outcome }))
