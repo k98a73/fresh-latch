@@ -225,6 +225,7 @@ components:
         items:
           type: array
           minItems: 1
+          maxItems: 50
           description: One entry per product; each product_id may appear only once
           items:
             type: object

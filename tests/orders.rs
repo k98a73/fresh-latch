@@ -273,6 +273,22 @@ async fn checkout_rejects_empty_or_missing_items(app: Application) -> laravel::R
 }
 
 #[laravel::test]
+async fn checkout_rejects_more_than_50_items(app: Application) -> laravel::Result<()> {
+    let items = Value::Array(vec![json!({ "product_id": 1, "quantity": 1 }); 51]);
+
+    app.post(ORDERS)
+        .json(json!({ "email": "buyer@example.com", "items": items }))
+        .await
+        .assert_status(422)
+        .assert_json_path("message", "The items field must not have more than 50 items.")
+        .assert_invalid_messages(&[("items", "The items field must not have more than 50 items.")]);
+
+    app.assert_database_empty("orders").await;
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn checkout_rejects_items_with_missing_or_wrong_typed_fields(app: Application) -> laravel::Result<()> {
     let product = register_product(&app, "Rice", true, 2).await;
     let product_id = product["id"].as_u64().unwrap();

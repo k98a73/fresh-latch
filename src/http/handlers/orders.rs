@@ -15,7 +15,7 @@ use crate::models::{Order, OrderItem, OrderStatus, Product};
 pub struct NewOrder {
     #[validate(required, email, max_length(255))]
     pub email: String,
-    #[validate(required)]
+    #[validate(required, min_items(1), max_items(50))]
     pub items: Vec<NewOrderItem>,
 }
 
