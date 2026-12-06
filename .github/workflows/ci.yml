@@ -117,14 +117,6 @@ jobs:
                   docker build --tag "$image" .
                   printf 'REGISTRY=%s\nIMAGE=%s\n' "$registry" "$image" >> "$GITHUB_ENV"
 
-            - name: Dump OIDC claims
-              run: |
-                  token=$(curl -sSf \
-                    -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-                    "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://iam.googleapis.com/" \
-                    | jq -r .value)
-                  echo "$token" | cut -d. -f2 | tr '_-' '/+' | base64 -d | jq .
-
             - uses: google-github-actions/auth@v3
               with:
                   project_id: ${{ env.GCP_PROJECT_ID }}

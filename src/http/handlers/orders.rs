@@ -1,0 +1,142 @@
+use std::collections::HashSet;
+
+use laravel::db;
+use laravel::http::Created;
+use laravel::model::create;
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use laravel::validation::InvalidInput;
+use serde::Serialize;
+
+use crate::models::{Order, OrderItem, OrderStatus, Product};
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct NewOrder {
+    #[validate(required, email, max_length(255))]
+    pub email: String,
+    #[validate(required, min_items(1), max_items(50))]
+    pub items: Vec<NewOrderItem>,
+}
+
+#[laravel::input]
+pub struct NewOrderItem {
+    #[validate(min_value(1))]
+    pub product_id: u64,
+    #[validate(min_value(1))]
+    pub quantity: i32,
+}
+
+#[derive(Serialize)]
+pub struct StoredOrder {
+    id: u64,
+    email: String,
+    status: OrderStatus,
+    expires_at: Timestamp,
+    items: Vec<StoredOrderItem>,
+}
+
+#[derive(Serialize)]
+pub struct StoredOrderItem {
+    product_id: u64,
+    quantity: i32,
+    unit_price: i32,
+}
+
+pub async fn store(Valid(input): Valid<NewOrder>) -> laravel::Result<Created<StoredOrder>> {
+    let mut errors = InvalidInput::new();
+    let mut seen = HashSet::with_capacity(input.items.len());
+    let mut lines = Vec::with_capacity(input.items.len());
+
+    for (index, item) in input.items.iter().enumerate() {
+        if !seen.insert(item.product_id) {
+            errors.add(
+                format!("items.{index}.product_id"),
+                "The product_id field has a duplicate value.",
+            );
+            continue;
+        }
+
+        match Product::find(item.product_id).await? {
+            Some(product) if product.on_sale => {
+                if item.quantity > product.per_order_limit {
+                    errors.add(
+                        format!("items.{index}.quantity"),
+                        format!(
+                            "The quantity field must not be greater than {}.",
+                            product.per_order_limit
+                        ),
+                    );
+                } else {
+                    lines.push((product, item.quantity));
+                }
+            }
+            _ => {
+                errors.add(
+                    format!("items.{index}.product_id"),
+                    format!("The selected items.{index}.product_id is invalid."),
+                );
+            }
+        }
+    }
+
+    if !errors.is_empty() {
+        return Err(errors.into());
+    }
+
+    lines.sort_by_key(|(product, _)| product.id);
+
+    let (order, items) = db::transaction(async |_| {
+        for (product, quantity) in &lines {
+            let held = Product::query()
+                .filter(Product::id.eq(product.id))
+                .filter(Product::on_sale.eq(true))
+                .filter(Product::per_order_limit.ge(*quantity))
+                .filter(Product::stock.ge(*quantity))
+                .decrement(Product::stock, *quantity)
+                .await?;
+
+            if held == 0 {
+                laravel::abort!(409, format!("Insufficient stock for product {}.", product.id));
+            }
+        }
+
+        let order = create!(Order {
+            email: input.email,
+            status: OrderStatus::Pending,
+            expires_at: laravel::now().plus(15.minutes()),
+        })
+        .await?;
+
+        let mut items = Vec::with_capacity(lines.len());
+        for (product, quantity) in &lines {
+            items.push(
+                create!(OrderItem {
+                    order: &order,
+                    product: product,
+                    quantity: *quantity,
+                    unit_price: product.price,
+                })
+                .await?,
+            );
+        }
+
+        Ok((order, items))
+    })
+    .await?;
+
+    Ok(Created(StoredOrder {
+        id: order.id,
+        email: order.email,
+        status: order.status,
+        expires_at: order.expires_at,
+        items: items
+            .into_iter()
+            .map(|item| StoredOrderItem {
+                product_id: item.product_id,
+                quantity: item.quantity,
+                unit_price: item.unit_price,
+            })
+            .collect(),
+    }))
+}

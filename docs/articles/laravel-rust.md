@@ -1,0 +1,90 @@
+# Laravel Rust
+
+Laravel Rust(laravel-rust クレート / Laravel CLI)関連の作業記録。技術記事化のための素材メモ。
+
+## フレームワーク選定とスキャフォールドの記録
+
+食品販売 API(在庫超過販売なしの実証)を Laravel Rust で構築するにあたり、選定・セットアップ・不要機能の削減を行ったときの記録。
+
+### 背景
+
+- 要件: API のみ(フロントなし)、先着順販売、模擬決済、ゲスト購入、並行購入でも oversell しないこと
+- フレームワークは Laravel Rust(laravel.com/rust/docs にある公式フレームワーク)を採用
+- 実際に導入したのは laravel-rust 0.2.0(内部は axum 0.8 / sqlx 0.9)、Rust 1.99+ が必要
+
+### 全体の流れ
+
+1. フレームワーク候補の比較(Axum+SQLx / Loco / Laravel Rust)
+2. rustup で Rust 1.100.1、Laravel CLI 0.5.0 をインストール
+3. `laravel new --rust` でスキャフォールド作成 → リポジトリ直下に展開(README/LICENSE は温存、.gitignore は統合)
+4. API のみの要件に合わせてフロントエンド・未使用機能を大量に削減
+5. `cargo check` / `laravel route:list` / サーバー起動で動作確認
+
+### ハマりポイントと解決(記事の核)
+
+#### 1. 存在自体を知らないと「存在しない」と言い切ってしまう
+
+エージェントが当初「Laravel Rust というフレームワークは存在しない」と回答し、ユーザーに「laravel.com/rust/docs にある」と訂正された。
+原因: 知識カットオフより後に登場したフレームワーク。
+解決: 公式ドキュメントを確認して評価を更新。新しめのフレームワークは「存在しない」と断言せず一次情報を当たる。
+
+#### 2. スキャフォールドがフルスタック前提で、API だけにするのに大掛かりな削減が必要
+
+`laravel new --rust` は Inertia + React + Tailwind + Vite 込みで、認証土台・Redis・SQS・ブロードキャスト等も入る。削除したもの:
+
+- Inertia / React / Tailwind / Vite / TypeScript 一式、`HandleInertiaRequests` ミドルウェア、web ルート
+- laravel-rust の `inertia` / `minijinja` フィーチャー(default-features 無効化)
+- Redis・SQS フィーチャーと env 設定(aws-sdk の大きな依存ツリーが消えた)
+- ブロードキャスト/WebSocket、User モデルと users/sessions テーブル、デモコード一式
+
+ポイント: feature フラグと env 設定・CI ジョブ・`.agents/skills/` まで波及する。削減はコミット前に完結させると履歴がきれい。
+
+#### 3. OpenAPI 生成がビルトインでない
+
+Laravel Rust には OpenAPI 自動生成が見当たらず、`openapi.yaml` は手書きでメンテナンスしている(Axum+utoipa 構成なら自動生成できた点はトレードオフ)。
+
+### 良かった点
+
+- **悲観ロックのプリミティブが揃っている**: クエリビルダに `lock_for_update` / `shared_lock` / `skip_locked` / `no_wait`、`db::transaction` でトランザクション制御可能。「在庫超過販売なし」は条件付き UPDATE + トランザクションで素直に実装できた
+- **クレート内に Markdown ドキュメント同梱**(`~/.cargo/registry/.../laravel-rust-0.2.0/docs/*.md`): モデル・バリデーション等の正確な仕様をオフラインで引ける
+- **スキャフォールドに `.agents/skills/` の開発スキル 8 本が付属**: フレームワーク固有の書き方をエージェントが参照できる
+- バリデーション(`#[laravel::input]` + `#[validate]`)、マイグレーション、タスクスケジューリングが内蔵で Rails/Laravel 的な DX
+
+### 悪かった点・注意点
+
+- **0.x のベータ版**: 1.0 まで破壊的変更があり得ると公式明記。つまずいたときの記事・Issue が少ない
+- スキャフォールドの削減コスト(上記 2)
+- OpenAPI 手書き管理(上記 3)
+
+## 実装・検証で詰まった記録
+
+在庫追加の `i32::MAX` ガードやバリデーションメッセージで実際に詰まった点の記録。
+
+### ハマりポイントと解決
+
+#### 1. バリデーションエラーの文言がフレームワーク固有でテストが落ちた
+
+`POST /orders` のテストで「`items.0` はオブジェクト必須」と期待したが、実際のレスポンスは `"The items.0 field must be an array."`。同様に複数エラー時の `message` は `"The email field must be a valid email address. (and 1 more error)"` のように先頭エラー+件数サマリ形式になる。
+原因: Laravel(PHP)と同じ雰囲気でメッセージ文言を想像して書いた。
+解決: 実際の 422 レスポンスの `errors` オブジェクトを確認して、テストは `errors.<field>` の内容アサートに寄せる。`message` の完全一致でなく構造で見る。
+
+#### 2. 在庫追加で PostgreSQL integer 上限(i32::MAX)を超えないよう弾く必要があった
+
+`stock` カラムは `i32`。`stock + quantity` が `i32::MAX` を超えると DB 側でオーバーフローするため、アプリ側で `stock <= i32::MAX - quantity` をガードし、超過時は 409 を返す設計にした。
+ポイント: この仕様は TLA+ / TLC でモデル検査済み(`NoDatabaseOverflow` 違反なし、13 distinct states)。形式検証スキル(`verify-stock-addition-formally`)として残してある。
+
+#### 3. ローカル検証用 PostgreSQL の用意
+
+検証スキルでは Supabase CLI キャッシュの PG バイナリ(17.12)を使い、journey ごとに新規クラスタを `initdb` して独立環境で検証する方式にした。`/up`(ヘルス)と `/api/version`(ロック済み laravel-rust バージョンの corroborate)が doctor として使える。
+
+### 記事化するときの切り口候補
+
+- 「Laravel が Rust で出た」話 + API のみ構成にする削減作業の実録
+- 在庫超過販売なしを「フレームワークではなく SQL とトランザクションで実現する」設計判断
+- ベータ版フレームワークのドキュメントがクレート同梱で助かった話
+- 422 レスポンス構造(`errors` オブジェクトとサマリ `message`)の実態
+
+### 掲載時の注意
+
+- APP_KEY・DB パスワード等の env 値は載せない
+- バージョン番号(laravel-rust 0.2.0 等)は掲載時に再確認する
