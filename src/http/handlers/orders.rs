@@ -90,6 +90,8 @@ pub async fn store(Valid(input): Valid<NewOrder>) -> laravel::Result<Created<Sto
         for (product, quantity) in &lines {
             let held = Product::query()
                 .filter(Product::id.eq(product.id))
+                .filter(Product::on_sale.eq(true))
+                .filter(Product::per_order_limit.ge(*quantity))
                 .filter(Product::stock.ge(*quantity))
                 .decrement(Product::stock, *quantity)
                 .await?;
