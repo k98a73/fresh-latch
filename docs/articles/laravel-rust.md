@@ -1,20 +1,20 @@
-# Laravel for Rust(laravel-rust)
+# Laravel Rust
 
-Laravel for Rust(laravel-rust クレート / Laravel CLI)関連の作業記録。技術記事化のための素材メモ。
+Laravel Rust(laravel-rust クレート / Laravel CLI)関連の作業記録。技術記事化のための素材メモ。
 
 ## フレームワーク選定とスキャフォールドの記録
 
-食品販売 API(在庫超過販売なしの実証)を Laravel for Rust で構築するにあたり、選定・セットアップ・不要機能の削減を行ったときの記録。
+食品販売 API(在庫超過販売なしの実証)を Laravel Rust で構築するにあたり、選定・セットアップ・不要機能の削減を行ったときの記録。
 
 ### 背景
 
 - 要件: API のみ(フロントなし)、先着順販売、模擬決済、ゲスト購入、並行購入でも oversell しないこと
-- フレームワークは Laravel for Rust(laravel.com/rust/docs にある公式フレームワーク)を採用
+- フレームワークは Laravel Rust(laravel.com/rust/docs にある公式フレームワーク)を採用
 - 実際に導入したのは laravel-rust 0.2.0(内部は axum 0.8 / sqlx 0.9)、Rust 1.99+ が必要
 
 ### 全体の流れ
 
-1. フレームワーク候補の比較(Axum+SQLx / Loco / Laravel for Rust)
+1. フレームワーク候補の比較(Axum+SQLx / Loco / Laravel Rust)
 2. rustup で Rust 1.100.1、Laravel CLI 0.5.0 をインストール
 3. `laravel new --rust` でスキャフォールド作成 → リポジトリ直下に展開(README/LICENSE は温存、.gitignore は統合)
 4. API のみの要件に合わせてフロントエンド・未使用機能を大量に削減
@@ -41,7 +41,7 @@ Laravel for Rust(laravel-rust クレート / Laravel CLI)関連の作業記録�
 
 #### 3. OpenAPI 生成がビルトインでない
 
-Laravel for Rust には OpenAPI 自動生成が見当たらず、`openapi.yaml` は手書きでメンテナンスしている(Axum+utoipa 構成なら自動生成できた点はトレードオフ)。
+Laravel Rust には OpenAPI 自動生成が見当たらず、`openapi.yaml` は手書きでメンテナンスしている(Axum+utoipa 構成なら自動生成できた点はトレードオフ)。
 
 ### 良かった点
 

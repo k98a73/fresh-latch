@@ -12,7 +12,7 @@ Read the relevant guides before starting work in the listed areas. Repository sk
 | Change product behavior, API contracts, or scope, or verify the no-overselling invariant | [Product and verification](docs/agents/product.md) |
 | Work with domain concepts or ADRs | [Domain documentation](docs/agents/domain.md) |
 | Work with Linear issues or specs | [Issue tracker](docs/agents/issue-tracker.md) |
-| Write backend code or upgrade Laravel for Rust | [Laravel for Rust implementation](docs/agents/laravel-rust.md) |
+| Write backend code or upgrade Laravel Rust | [Laravel Rust implementation](docs/agents/laravel-rust.md) |
 | Write or edit tests | [Testing](docs/agents/testing.md) |
 | Run the app, verify changes, or work on CI or deployment | [Development and CI/CD](docs/agents/development.md) |
 

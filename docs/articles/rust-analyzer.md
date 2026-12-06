@@ -8,7 +8,7 @@ VSCode の rust-analyzer 拡張機能関連の作業記録。技術記事化の�
 
 ### 背景
 
-- Laravel for Rust 製の API。テスト追加直後に VSCode が警告を表示
+- Laravel Rust 製の API。テスト追加直後に VSCode が警告を表示
 - 指摘行を見ると該当コード(`u64::from()` など)は存在しない
 
 ### 全体の流れ
