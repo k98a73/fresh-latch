@@ -1,4 +1,5 @@
 pub mod admin_products;
 pub mod orders;
+pub mod payments;
 pub mod product_stock;
 pub mod products;

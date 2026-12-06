@@ -41,6 +41,43 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           $ref: '#/components/responses/InvalidInput'
+  /orders/{order_id}/payment:
+    post:
+      summary: Record a mock payment outcome for a pending order
+      description: The email must match the one given when the order was placed. A success confirms the order and emails the buyer; a failure marks the order failed and releases the held stock.
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPayment'
+      responses:
+        '200':
+          description: Recorded payment with the order's new status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordedPayment'
+        '404':
+          description: No order matches the id and email pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The order is expired or already in a terminal status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          $ref: '#/components/responses/InvalidInput'
   /admin/products:
     get:
       summary: List all products
@@ -160,6 +197,10 @@ components:
       type: integer
       format: int64
       minimum: 1
+    OrderId:
+      type: integer
+      format: int64
+      minimum: 1
     NonnegativeInteger:
       type: integer
       format: int32
@@ -270,6 +311,34 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OrderItem'
+    NewPayment:
+      type: object
+      required: [email, outcome]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          description: The email given when the order was placed
+        outcome:
+          type: string
+          enum: [success, failure]
+    RecordedPayment:
+      type: object
+      required: [id, email, status, expires_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/OrderId'
+        email:
+          type: string
+          format: email
+        status:
+          type: string
+          enum: [pending, confirmed, failed, expired]
+        expires_at:
+          type: string
+          format: date-time
+          description: When the stock hold ends, 15 minutes after the order was placed
     Error:
       type: object
       required: [message]
