@@ -31,6 +31,19 @@ When you ask the user a question that involves a choice:
 - **Ask the user before every state-changing Git operation** — creating a branch, `git commit`, `git push`, PR creation/merge, merge, rebase, and reset all require explicit confirmation first; state the exact command and wait for approval. Read-only inspection needs no confirmation.
 - Never create a branch unless the user explicitly asks for one.
 - Before a state-changing Git operation or drafting a PR body, read the [Git workflow guide](docs/agents/git-workflow.md).
+- When you propose or create a task branch name, derive it from the guide's `<prefix>/<issue-id>-<description>` convention. Do not copy Linear's `gitBranchName` literally — it often contains spaces, uppercase letters, or non-ASCII characters.
+
+## Closing out a Linear ticket
+
+A ticket is not done when the code works — it is done when Linear reflects it. Before telling the user that a ticket is implemented or moving it to a completed workflow state:
+
+- **Check off** every verified acceptance criterion in the issue description (`[x]`). Never leave a box unchecked for work you verified.
+- **Post** a Linear comment describing what changed, where (branch/commit or PR URL), and the verification evidence (tests, gates).
+- **Ask** the user before moving the issue to a completed workflow state.
+
+## Recording work in docs/articles
+
+When work hits a snag, fails, or requires non-obvious troubleshooting, record it in `docs/articles/` as raw material for future technical articles. Follow the template at [docs/articles/_template.md](docs/articles/_template.md): one file per service/tool named after it (no dates), topics appended as `##` sections. Never include secrets, account emails, project IDs, or tokens.
 
 ## Environment and secrets
 
