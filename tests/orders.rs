@@ -11,9 +11,6 @@ const ORDERS: &str = "/orders";
 
 #[laravel::test]
 async fn a_guest_can_check_out_and_hold_stock(app: Application) -> laravel::Result<()> {
-    // Given: An on-sale product with stock and a per-order limit, and a frozen clock.
-    // When: A guest buyer orders the minimum quantity.
-    // Then: The order is pending, expires in 15 minutes, snapshots the unit price, and stock drops.
     app.freeze_second();
     let product = register_product(&app, "Rice", true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
@@ -66,9 +63,6 @@ async fn a_guest_can_check_out_and_hold_stock(app: Application) -> laravel::Resu
 
 #[laravel::test]
 async fn a_guest_can_order_up_to_the_per_order_limit_and_empty_the_stock(app: Application) -> laravel::Result<()> {
-    // Given: An on-sale product whose stock equals the per-order limit.
-    // When: A guest buyer orders exactly the per-order limit, which is also the whole stock.
-    // Then: The order is created and the product sells out.
     let product = register_product(&app, "Rice", true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 2).await;
@@ -92,9 +86,6 @@ async fn a_guest_can_order_up_to_the_per_order_limit_and_empty_the_stock(app: Ap
 
 #[laravel::test]
 async fn checkout_fails_with_conflict_when_stock_is_insufficient(app: Application) -> laravel::Result<()> {
-    // Given: An on-sale product with less stock than the requested quantity.
-    // When: A guest buyer orders more than the stock, then more than the product has at all.
-    // Then: Both requests get 409, and stock and orders stay unchanged.
     let product = register_product(&app, "Rice", true, 5).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 3).await;
@@ -122,9 +113,6 @@ async fn checkout_fails_with_conflict_when_stock_is_insufficient(app: Applicatio
 
 #[laravel::test]
 async fn checkout_rejects_invalid_quantities(app: Application) -> laravel::Result<()> {
-    // Given: An on-sale product with a per-order limit of 2 and plenty of stock.
-    // When: A guest buyer sends a nonpositive quantity or one above the per-order limit.
-    // Then: Each request gets a field-level 422 and nothing is held.
     let product = register_product(&app, "Rice", true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 10).await;
@@ -178,9 +166,6 @@ async fn checkout_rejects_invalid_quantities(app: Application) -> laravel::Resul
 
 #[laravel::test]
 async fn checkout_rejects_a_missing_or_malformed_email(app: Application) -> laravel::Result<()> {
-    // Given: An on-sale product with stock and an otherwise valid order.
-    // When: The email is missing, null, empty, malformed, too long or not a string.
-    // Then: Each request gets a field-level 422 and nothing is held.
     let product = register_product(&app, "Rice", true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 10).await;
@@ -206,8 +191,6 @@ async fn checkout_rejects_a_missing_or_malformed_email(app: Application) -> lara
             .assert_invalid_messages(&[("email", message)]);
     }
 
-    // When: The email key is absent entirely.
-    // Then: The request still gets a field-level 422.
     app.post(ORDERS)
         .json(json!({ "items": [{ "product_id": product_id, "quantity": 1 }] }))
         .await
@@ -215,8 +198,6 @@ async fn checkout_rejects_a_missing_or_malformed_email(app: Application) -> lara
         .assert_json_path("message", "The email field is required.")
         .assert_invalid_messages(&[("email", "The email field is required.")]);
 
-    // When: The email is longer than 255 characters.
-    // Then: The request gets a field-level 422 on the email's length.
     app.post(ORDERS)
         .json(json!({
             "email": format!("{}@example.com", "a".repeat(250)),
@@ -233,9 +214,6 @@ async fn checkout_rejects_a_missing_or_malformed_email(app: Application) -> lara
 
 #[laravel::test]
 async fn checkout_rejects_unknown_or_off_sale_products(app: Application) -> laravel::Result<()> {
-    // Given: An off-sale product and an on-sale product, both with stock.
-    // When: A guest buyer orders the off-sale product or an unknown product ID.
-    // Then: Each request gets the same field-level 422 and nothing is held.
     let off_sale = register_product(&app, "Tea", false, 2).await;
     let off_sale_id = off_sale["id"].as_u64().unwrap();
     add_stock(&app, off_sale_id, 10).await;
@@ -264,9 +242,6 @@ async fn checkout_rejects_unknown_or_off_sale_products(app: Application) -> lara
 
 #[laravel::test]
 async fn checkout_rejects_empty_or_missing_items(app: Application) -> laravel::Result<()> {
-    // Given: An on-sale product with stock and a valid email.
-    // When: Items is an empty list, null, absent, or not a list.
-    // Then: Each request gets a field-level 422 and nothing is held.
     let product = register_product(&app, "Rice", true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 10).await;
@@ -299,9 +274,6 @@ async fn checkout_rejects_empty_or_missing_items(app: Application) -> laravel::R
 
 #[laravel::test]
 async fn checkout_rejects_items_with_missing_or_wrong_typed_fields(app: Application) -> laravel::Result<()> {
-    // Given: An on-sale product with stock and a valid email.
-    // When: An item lacks a field or sends a field with the wrong type.
-    // Then: Each request gets a field-level 422 and nothing is held.
     let product = register_product(&app, "Rice", true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 10).await;
@@ -343,9 +315,6 @@ async fn checkout_rejects_items_with_missing_or_wrong_typed_fields(app: Applicat
 
 #[laravel::test]
 async fn checkout_rejects_duplicate_product_ids(app: Application) -> laravel::Result<()> {
-    // Given: An on-sale product with stock.
-    // When: A guest buyer lists the same product twice in one order.
-    // Then: The request gets a field-level 422 on the repeated item and nothing is held.
     let product = register_product(&app, "Rice", true, 5).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 10).await;
@@ -374,9 +343,6 @@ async fn checkout_rejects_duplicate_product_ids(app: Application) -> laravel::Re
 
 #[laravel::test]
 async fn concurrent_checkouts_never_oversell_the_stock(app: Application) -> laravel::Result<()> {
-    // Given: An on-sale product with 5 units in stock.
-    // When: 10 guest buyers each order 1 unit in parallel.
-    // Then: Exactly 5 orders are created, every loser gets 409, and stock plus holds equals 5.
     let product = register_product(&app, "Rice", true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 5).await;
