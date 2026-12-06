@@ -50,7 +50,7 @@ paths:
           in: path
           required: true
           schema:
-            $ref: '#/components/schemas/ProductId'
+            $ref: '#/components/schemas/OrderId'
       requestBody:
         required: true
         content:
@@ -197,6 +197,10 @@ components:
       type: integer
       format: int64
       minimum: 1
+    OrderId:
+      type: integer
+      format: int64
+      minimum: 1
     NonnegativeInteger:
       type: integer
       format: int32
@@ -324,9 +328,7 @@ components:
       required: [id, email, status, expires_at]
       properties:
         id:
-          type: integer
-          format: int64
-          minimum: 1
+          $ref: '#/components/schemas/OrderId'
         email:
           type: string
           format: email
