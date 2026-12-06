@@ -17,6 +17,7 @@
   "editor.guides.highlightActiveIndentation": true,
   "editor.guides.indentation": true,
   "editor.linkedEditing": true,
+  "explorer.compactFolders": false,
   "scm.compactFolders": false,
   "scm.defaultViewMode": "tree",
   "workbench.editor.customLabels.enabled": true,
