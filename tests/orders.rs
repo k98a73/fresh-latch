@@ -394,6 +394,155 @@ async fn concurrent_checkouts_never_oversell_the_stock(app: Application) -> lara
     Ok(())
 }
 
+#[laravel::test]
+async fn a_guest_can_look_up_their_order_with_the_matching_email(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let product = register_product(&app, "Rice", true, 2).await;
+    let product_id = product["id"].as_u64().unwrap();
+    add_stock(&app, product_id, 3).await;
+    let order = app
+        .post(ORDERS)
+        .json(json!({
+            "email": "buyer@example.com",
+            "items": [{ "product_id": product_id, "quantity": 1 }]
+        }))
+        .await
+        .assert_status(201)
+        .json();
+    let order_id = order["id"].as_u64().unwrap();
+
+    let response = app.get(format!("/orders/{order_id}?email=buyer@example.com")).await;
+
+    response
+        .assert_ok()
+        .assert_json_path("id", order_id)
+        .assert_json_path("email", "buyer@example.com")
+        .assert_json_path("status", "pending")
+        .assert_json_path("expires_at", laravel::now().plus(15.minutes()).timestamp())
+        .assert_json_count_at("items", 1)
+        .assert_json_path("items.0.product_id", product_id)
+        .assert_json_path("items.0.quantity", 1)
+        .assert_json_path("items.0.unit_price", 500);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn order_lookup_returns_not_found_for_a_mismatched_email(app: Application) -> laravel::Result<()> {
+    let product = register_product(&app, "Rice", true, 2).await;
+    let product_id = product["id"].as_u64().unwrap();
+    add_stock(&app, product_id, 3).await;
+    let order = app
+        .post(ORDERS)
+        .json(json!({
+            "email": "buyer@example.com",
+            "items": [{ "product_id": product_id, "quantity": 1 }]
+        }))
+        .await
+        .assert_status(201)
+        .json();
+    let order_id = order["id"].as_u64().unwrap();
+
+    let response = app
+        .get(format!("/orders/{order_id}?email=someone-else@example.com"))
+        .await;
+
+    response
+        .assert_status(404)
+        .assert_json_path("message", "Order not found.");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn order_lookup_returns_the_same_not_found_for_a_missing_order(app: Application) -> laravel::Result<()> {
+    let product = register_product(&app, "Rice", true, 2).await;
+    let product_id = product["id"].as_u64().unwrap();
+    add_stock(&app, product_id, 3).await;
+    let order = app
+        .post(ORDERS)
+        .json(json!({
+            "email": "buyer@example.com",
+            "items": [{ "product_id": product_id, "quantity": 1 }]
+        }))
+        .await
+        .assert_status(201)
+        .json();
+    let order_id = order["id"].as_u64().unwrap();
+
+    let response = app
+        .get(format!("/orders/{}?email=buyer@example.com", order_id + 100))
+        .await;
+
+    response
+        .assert_status(404)
+        .assert_json_path("message", "Order not found.");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn order_lookup_rejects_a_missing_email_parameter(app: Application) -> laravel::Result<()> {
+    for uri in ["/orders/1", "/orders/1?email="] {
+        app.get(uri)
+            .await
+            .assert_status(400)
+            .assert_json_path("message", "The email field is required.")
+            .assert_invalid_messages(&[("email", "The email field is required.")]);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn order_lookup_rejects_a_malformed_or_too_long_email(app: Application) -> laravel::Result<()> {
+    for (email, message) in [
+        ("not-an-email", "The email field must be a valid email address."),
+        (
+            "missing-at.example.com",
+            "The email field must be a valid email address.",
+        ),
+    ] {
+        app.get(format!("/orders/1?email={email}"))
+            .await
+            .assert_status(400)
+            .assert_json_path("message", message)
+            .assert_invalid_messages(&[("email", message)]);
+    }
+
+    let too_long = format!("{}@example.com", "a".repeat(250));
+    app.get(format!("/orders/1?email={too_long}"))
+        .await
+        .assert_status(400)
+        .assert_invalid_messages(&[("email", "must not be greater than 255 characters")]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn order_lookup_returns_not_found_for_an_unparseable_or_out_of_range_id(app: Application) -> laravel::Result<()> {
+    // Then: the request is a 404; "abc" never reaches the handler while -1 and 0 do.
+    for (id, message) in [
+        ("abc", "Not Found"),
+        ("-1", "Order not found."),
+        ("0", "Order not found."),
+    ] {
+        app.get(format!("/orders/{id}?email=buyer@example.com"))
+            .await
+            .assert_status(404)
+            .assert_json_path("message", message);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn orders_have_no_listing_endpoint(app: Application) -> laravel::Result<()> {
+    app.get(ORDERS).await.assert_status(405);
+
+    Ok(())
+}
+
 async fn register_product(app: &Application, name: &str, on_sale: bool, per_order_limit: i32) -> Value {
     app.post(ADMIN_PRODUCTS)
         .header(KEY_HEADER, ADMIN_KEY)

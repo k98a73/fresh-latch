@@ -7,5 +7,7 @@ Run each journey on a newly migrated database using [verify-fresh-latch](../SKIL
 - [Stock addition](stock-addition.md) covers adding units and rejecting invalid additions.
 - [Admin access](admin-access.md) covers the API key on each admin endpoint.
 - [Checkout](checkout.md) covers holding Stock as a pending Order, including the concurrent-purchase no-overselling invariant.
+- [Order lookup](order-lookup.md) covers looking up an Order by id and checkout email.
+- [Payment](payment.md) covers recording a mock payment outcome and releasing held Stock on failure.
 
-Mock payments and expired-hold release have no routes in this checkout.
+Expired-hold release has no route in this checkout.

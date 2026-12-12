@@ -19,7 +19,7 @@ The script verifies the jar checksum, runs TLC in a scratch directory, and retur
 
 ## Coverage and sync
 
-Synced to commit `1eddc48` (ft/k98-48-checkout-order-hold HEAD). `orders::store` is a new writer on `products.stock`; it is out of this model's "no other writers" scope and carries the checkout no-overselling invariant separately. Review the working-tree diff against that commit for these paths and check any change to the locked Laravel for Rust version or PostgreSQL transaction isolation.
+Synced to commit `0be058c` (ft/k98-50-order-lookup HEAD). `orders::store` is a new writer on `products.stock`; it is out of this model's "no other writers" scope and carries the checkout no-overselling invariant separately. Review the working-tree diff against that commit for these paths and check any change to the locked Laravel for Rust version or PostgreSQL transaction isolation.
 
 | Code | Model |
 | --- | --- |

@@ -27,3 +27,4 @@ rustc-ice-*.txt
 .env
 .env.testing
 .cargo/config.local.toml
+.playwright-mcp/
