@@ -25,3 +25,42 @@ fresh-latch の `products.stock` は `integer`(i32)。レビューで、Release 
 ### 後片付け
 
 - 発生には stock を約21億まで追加する必要があり、デモ API 上の現実的リスクは低い。ドメイン判断として残課題にした
+
+## 残り1個の在庫を2接続で同時に引き当てる
+
+記事に載せる最小例として、条件付き `UPDATE` が同じ商品への同時更新をどう処理するかを PostgreSQL 17.12 で追試した。
+
+### 背景
+
+- `READ COMMITTED` の2接続で、在庫を表す整数列が `1` の行から、それぞれ `1` を引く。
+- 条件の効果を見るため、練習用のテーブルに在庫下限の `CHECK` 制約は定義しない。
+
+### 全体の流れ
+
+1. 接続 A でトランザクションを開始し、対象行をデクリメントする。まだコミットしない。
+2. 接続 B で同じ `UPDATE` を送り、`pg_stat_activity` で B が `Lock` 待ちに入ったことを確認してから A をコミットする。
+3. 在庫を1に戻し、`WHERE` に `AND stock >= 1` を加えて繰り返す。
+
+| `WHERE` の在庫条件 | A | B | 最終在庫 |
+| --- | --- | --- | --- |
+| なし | `UPDATE 1` | `UPDATE 1` | `-1` |
+| `stock >= 1` | `UPDATE 1` | `UPDATE 0` | `0` |
+
+### ハマりポイントと解決
+
+#### macOS のサンドボックス内では一時DBを初期化できない
+
+`initdb` が `shmget` の `Operation not permitted` で止まった。キャッシュ済みの PostgreSQL を、共有メモリの利用が許可された環境から `/tmp` の一時ディレクトリと専用 Unix ソケットで起動して再実行した。TCP は待ち受けない設定にした。
+
+### 後片付け
+
+- `pg_ctl stop` で一時DBを停止し、一時ディレクトリを削除した。
+
+### 記事化するときの切り口候補
+
+- 2接続の待ち順を図にして、先行トランザクションのコミット後に `WHERE` が再評価される箇所を示す。 [PostgreSQL 17の公式ドキュメント](https://www.postgresql.org/docs/17/transaction-iso.html#XACT-READ-COMMITTED)
+
+### 掲載時の注意
+
+- この結果の対象は PostgreSQL 上の単一商品の引当。注文APIの証拠には、記事の固定コミット `16e78b6` で別に実行した `cargo test --locked --test orders concurrent_checkouts_never_oversell_the_stock -- --exact` を添える。PostgreSQL 17.12 の専用DBを使い、1件成功した。
+- 決済、期限切れの在庫戻しは、対応するテスト結果と対象バージョンを別に示す。
