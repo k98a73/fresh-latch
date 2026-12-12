@@ -12,7 +12,7 @@ const ORDERS: &str = "/orders";
 #[laravel::test]
 async fn a_guest_can_check_out_and_hold_stock(app: Application) -> laravel::Result<()> {
     app.freeze_second();
-    let product = register_product(&app, "Rice", true, 2).await;
+    let product = register_product(&app, "Rice", 500, true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 3).await;
 
@@ -63,7 +63,7 @@ async fn a_guest_can_check_out_and_hold_stock(app: Application) -> laravel::Resu
 
 #[laravel::test]
 async fn a_guest_can_order_up_to_the_per_order_limit_and_empty_the_stock(app: Application) -> laravel::Result<()> {
-    let product = register_product(&app, "Rice", true, 2).await;
+    let product = register_product(&app, "Rice", 500, true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 2).await;
 
@@ -86,7 +86,7 @@ async fn a_guest_can_order_up_to_the_per_order_limit_and_empty_the_stock(app: Ap
 
 #[laravel::test]
 async fn checkout_fails_with_conflict_when_stock_is_insufficient(app: Application) -> laravel::Result<()> {
-    let product = register_product(&app, "Rice", true, 5).await;
+    let product = register_product(&app, "Rice", 500, true, 5).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 3).await;
 
@@ -113,7 +113,7 @@ async fn checkout_fails_with_conflict_when_stock_is_insufficient(app: Applicatio
 
 #[laravel::test]
 async fn checkout_rejects_invalid_quantities(app: Application) -> laravel::Result<()> {
-    let product = register_product(&app, "Rice", true, 2).await;
+    let product = register_product(&app, "Rice", 500, true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 10).await;
 
@@ -166,7 +166,7 @@ async fn checkout_rejects_invalid_quantities(app: Application) -> laravel::Resul
 
 #[laravel::test]
 async fn checkout_rejects_a_missing_or_malformed_email(app: Application) -> laravel::Result<()> {
-    let product = register_product(&app, "Rice", true, 2).await;
+    let product = register_product(&app, "Rice", 500, true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 10).await;
 
@@ -214,10 +214,10 @@ async fn checkout_rejects_a_missing_or_malformed_email(app: Application) -> lara
 
 #[laravel::test]
 async fn checkout_rejects_unknown_or_off_sale_products(app: Application) -> laravel::Result<()> {
-    let off_sale = register_product(&app, "Tea", false, 2).await;
+    let off_sale = register_product(&app, "Tea", 500, false, 2).await;
     let off_sale_id = off_sale["id"].as_u64().unwrap();
     add_stock(&app, off_sale_id, 10).await;
-    let on_sale = register_product(&app, "Rice", true, 2).await;
+    let on_sale = register_product(&app, "Rice", 500, true, 2).await;
     let on_sale_id = on_sale["id"].as_u64().unwrap();
     add_stock(&app, on_sale_id, 10).await;
 
@@ -242,7 +242,7 @@ async fn checkout_rejects_unknown_or_off_sale_products(app: Application) -> lara
 
 #[laravel::test]
 async fn checkout_rejects_empty_or_missing_items(app: Application) -> laravel::Result<()> {
-    let product = register_product(&app, "Rice", true, 2).await;
+    let product = register_product(&app, "Rice", 500, true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 10).await;
 
@@ -290,7 +290,7 @@ async fn checkout_rejects_more_than_50_items(app: Application) -> laravel::Resul
 
 #[laravel::test]
 async fn checkout_rejects_items_with_missing_or_wrong_typed_fields(app: Application) -> laravel::Result<()> {
-    let product = register_product(&app, "Rice", true, 2).await;
+    let product = register_product(&app, "Rice", 500, true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 10).await;
 
@@ -332,7 +332,7 @@ async fn checkout_rejects_items_with_missing_or_wrong_typed_fields(app: Applicat
 #[laravel::test]
 async fn checkout_rejects_duplicate_product_ids(app: Application) -> laravel::Result<()> {
     // Given: a product whose two requested lines of 3 each would together exceed its limit of 5.
-    let product = register_product(&app, "Rice", true, 5).await;
+    let product = register_product(&app, "Rice", 500, true, 5).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 10).await;
 
@@ -364,13 +364,13 @@ async fn checkout_rejects_duplicate_product_ids(app: Application) -> laravel::Re
 #[laravel::test]
 async fn a_guest_can_check_out_multiple_products_in_one_order(app: Application) -> laravel::Result<()> {
     // Given: three on-sale products with enough stock for the requested quantities.
-    let rice = register_product(&app, "Rice", true, 5).await;
+    let rice = register_product(&app, "Rice", 500, true, 5).await;
     let rice_id = rice["id"].as_u64().unwrap();
     add_stock(&app, rice_id, 10).await;
-    let tea = register_product(&app, "Tea", true, 5).await;
+    let tea = register_product(&app, "Tea", 800, true, 5).await;
     let tea_id = tea["id"].as_u64().unwrap();
     add_stock(&app, tea_id, 10).await;
-    let miso = register_product(&app, "Miso", true, 5).await;
+    let miso = register_product(&app, "Miso", 300, true, 5).await;
     let miso_id = miso["id"].as_u64().unwrap();
     add_stock(&app, miso_id, 10).await;
 
@@ -397,10 +397,10 @@ async fn a_guest_can_check_out_multiple_products_in_one_order(app: Application) 
         .assert_json_path("items.0.unit_price", 500)
         .assert_json_path("items.1.product_id", tea_id)
         .assert_json_path("items.1.quantity", 2)
-        .assert_json_path("items.1.unit_price", 500)
+        .assert_json_path("items.1.unit_price", 800)
         .assert_json_path("items.2.product_id", miso_id)
         .assert_json_path("items.2.quantity", 3)
-        .assert_json_path("items.2.unit_price", 500);
+        .assert_json_path("items.2.unit_price", 300);
     let order_id = response.json()["id"].as_u64().unwrap();
 
     for product_id in [rice_id, tea_id, miso_id] {
@@ -417,10 +417,10 @@ async fn a_guest_can_check_out_multiple_products_in_one_order(app: Application) 
 #[laravel::test]
 async fn a_guest_can_order_multiple_products_up_to_each_per_order_limit(app: Application) -> laravel::Result<()> {
     // Given: two on-sale products whose stock equals their per-order limit.
-    let rice = register_product(&app, "Rice", true, 2).await;
+    let rice = register_product(&app, "Rice", 500, true, 2).await;
     let rice_id = rice["id"].as_u64().unwrap();
     add_stock(&app, rice_id, 2).await;
-    let tea = register_product(&app, "Tea", true, 2).await;
+    let tea = register_product(&app, "Tea", 500, true, 2).await;
     let tea_id = tea["id"].as_u64().unwrap();
     add_stock(&app, tea_id, 2).await;
 
@@ -447,10 +447,10 @@ async fn a_guest_can_order_multiple_products_up_to_each_per_order_limit(app: App
 #[laravel::test]
 async fn checkout_rolls_back_every_hold_when_a_later_product_is_short(app: Application) -> laravel::Result<()> {
     // Given: the lower-id product has enough stock but the higher-id product does not.
-    let rice = register_product(&app, "Rice", true, 5).await;
+    let rice = register_product(&app, "Rice", 500, true, 5).await;
     let rice_id = rice["id"].as_u64().unwrap();
     add_stock(&app, rice_id, 5).await;
-    let tea = register_product(&app, "Tea", true, 5).await;
+    let tea = register_product(&app, "Tea", 500, true, 5).await;
     let tea_id = tea["id"].as_u64().unwrap();
     add_stock(&app, tea_id, 1).await;
 
@@ -479,13 +479,13 @@ async fn checkout_rolls_back_every_hold_when_a_later_product_is_short(app: Appli
 #[laravel::test]
 async fn checkout_rejects_items_mixing_valid_and_invalid_products(app: Application) -> laravel::Result<()> {
     // Given: an on-sale product, an off-sale product, and a limited on-sale product.
-    let rice = register_product(&app, "Rice", true, 2).await;
+    let rice = register_product(&app, "Rice", 500, true, 2).await;
     let rice_id = rice["id"].as_u64().unwrap();
     add_stock(&app, rice_id, 10).await;
-    let tea = register_product(&app, "Tea", false, 2).await;
+    let tea = register_product(&app, "Tea", 500, false, 2).await;
     let tea_id = tea["id"].as_u64().unwrap();
     add_stock(&app, tea_id, 10).await;
-    let miso = register_product(&app, "Miso", true, 2).await;
+    let miso = register_product(&app, "Miso", 500, true, 2).await;
     let miso_id = miso["id"].as_u64().unwrap();
     add_stock(&app, miso_id, 10).await;
     let missing_id = miso_id + 100;
@@ -534,7 +534,7 @@ async fn checkout_rejects_items_mixing_valid_and_invalid_products(app: Applicati
 
 #[laravel::test]
 async fn concurrent_checkouts_never_oversell_the_stock(app: Application) -> laravel::Result<()> {
-    let product = register_product(&app, "Rice", true, 2).await;
+    let product = register_product(&app, "Rice", 500, true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 5).await;
 
@@ -574,7 +574,7 @@ async fn concurrent_multi_product_checkouts_never_oversell_or_partially_hold(app
     // Given: three on-sale products each holding four units.
     let mut product_ids = Vec::new();
     for name in ["Rice", "Tea", "Miso"] {
-        let product = register_product(&app, name, true, 2).await;
+        let product = register_product(&app, name, 500, true, 2).await;
         let product_id = product["id"].as_u64().unwrap();
         add_stock(&app, product_id, 4).await;
         product_ids.push(product_id);
@@ -624,7 +624,7 @@ async fn concurrent_multi_product_checkouts_never_oversell_or_partially_hold(app
 #[laravel::test]
 async fn a_guest_can_look_up_their_order_with_the_matching_email(app: Application) -> laravel::Result<()> {
     app.freeze_second();
-    let product = register_product(&app, "Rice", true, 2).await;
+    let product = register_product(&app, "Rice", 500, true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 3).await;
     let order = app
@@ -656,7 +656,7 @@ async fn a_guest_can_look_up_their_order_with_the_matching_email(app: Applicatio
 
 #[laravel::test]
 async fn order_lookup_returns_not_found_for_a_mismatched_email(app: Application) -> laravel::Result<()> {
-    let product = register_product(&app, "Rice", true, 2).await;
+    let product = register_product(&app, "Rice", 500, true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 3).await;
     let order = app
@@ -683,7 +683,7 @@ async fn order_lookup_returns_not_found_for_a_mismatched_email(app: Application)
 
 #[laravel::test]
 async fn order_lookup_returns_the_same_not_found_for_a_missing_order(app: Application) -> laravel::Result<()> {
-    let product = register_product(&app, "Rice", true, 2).await;
+    let product = register_product(&app, "Rice", 500, true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 3).await;
     let order = app
@@ -770,10 +770,10 @@ async fn orders_have_no_listing_endpoint(app: Application) -> laravel::Result<()
     Ok(())
 }
 
-async fn register_product(app: &Application, name: &str, on_sale: bool, per_order_limit: i32) -> Value {
+async fn register_product(app: &Application, name: &str, price: i32, on_sale: bool, per_order_limit: i32) -> Value {
     app.post(ADMIN_PRODUCTS)
         .header(KEY_HEADER, ADMIN_KEY)
-        .json(json!({ "name": name, "price": 500, "per_order_limit": per_order_limit, "on_sale": on_sale }))
+        .json(json!({ "name": name, "price": price, "per_order_limit": per_order_limit, "on_sale": on_sale }))
         .await
         .assert_status(201)
         .json()
