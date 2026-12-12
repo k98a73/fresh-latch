@@ -20,9 +20,13 @@ Use a fresh cluster and the request helper from [the skill](../SKILL.md).
 
 ```bash
 request rice 201 POST /admin/products admin \
-  '{"name":"Rice","price":500,"per_order_limit":2,"on_sale":true}'
+  '{"name":"Rice","price":500,"per_order_limit":5,"on_sale":true}'
 rice_id=$(jq -er '.id' "$proof/rice.json")
 request rice-stock 204 POST "/admin/products/$rice_id/stock" admin '{"quantity":3}'
+request beans 201 POST /admin/products admin \
+  '{"name":"Beans","price":300,"per_order_limit":10,"on_sale":true}'
+beans_id=$(jq -er '.id' "$proof/beans.json")
+request beans-stock 204 POST "/admin/products/$beans_id/stock" admin '{"quantity":2}'
 request order-ok 201 POST /orders public \
   "{\"email\":\"buyer@example.com\",\"items\":[{\"product_id\":$rice_id,\"quantity\":1}]}"
 jq -e '.status == "pending" and .items[0].unit_price == 500 and .expires_at != null' \
@@ -33,10 +37,12 @@ jq -e --argjson rice "$rice_id" \
   "$proof/after-order-catalog.json"
 request order-too-many 409 POST /orders public \
   "{\"email\":\"b@example.com\",\"items\":[{\"product_id\":$rice_id,\"quantity\":5}]}"
+request order-over-limit 422 POST /orders public \
+  "{\"email\":\"b@example.com\",\"items\":[{\"product_id\":$rice_id,\"quantity\":6}]}"
 request order-dup 422 POST /orders public \
   "{\"email\":\"b@example.com\",\"items\":[{\"product_id\":$rice_id,\"quantity\":1},{\"product_id\":$rice_id,\"quantity\":1}]}"
 request order-partial 409 POST /orders public \
-  "{\"email\":\"b@example.com\",\"items\":[{\"product_id\":$rice_id,\"quantity\":1},{\"product_id\":$rice_id,\"quantity\":5}]}"
+  "{\"email\":\"b@example.com\",\"items\":[{\"product_id\":$rice_id,\"quantity\":1},{\"product_id\":$beans_id,\"quantity\":5}]}"
 request after-partial-catalog 200 GET /products public
 jq -e --argjson rice "$rice_id" \
   '.[] | select(.id == $rice) | .available_quantity == 2' \
