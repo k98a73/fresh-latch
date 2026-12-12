@@ -41,6 +41,43 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           $ref: '#/components/responses/InvalidInput'
+  /orders/{order_id}:
+    get:
+      summary: Look up an order by id and email
+      description: Returns the order only when the id and the email given at checkout match. A mismatched email and a nonexistent id return the same 404. Orders cannot be listed.
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/OrderId'
+        - name: email
+          in: query
+          required: true
+          schema:
+            type: string
+            format: email
+            maxLength: 255
+          description: The email given when the order was placed
+      responses:
+        '200':
+          description: The matched order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          description: The email parameter is missing or invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No order matches the id and email pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /orders/{order_id}/payment:
     post:
       summary: Record a mock payment outcome for a pending order
