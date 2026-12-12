@@ -396,7 +396,6 @@ async fn concurrent_checkouts_never_oversell_the_stock(app: Application) -> lara
 
 #[laravel::test]
 async fn a_guest_can_look_up_their_order_with_the_matching_email(app: Application) -> laravel::Result<()> {
-    // Given: a pending order placed by buyer@example.com holding one unit of Rice.
     app.freeze_second();
     let product = register_product(&app, "Rice", true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
@@ -412,10 +411,8 @@ async fn a_guest_can_look_up_their_order_with_the_matching_email(app: Applicatio
         .json();
     let order_id = order["id"].as_u64().unwrap();
 
-    // When: the order is fetched with the id and the email given at checkout.
     let response = app.get(format!("/orders/{order_id}?email=buyer@example.com")).await;
 
-    // Then: the order's status, items, and expiry are returned.
     response
         .assert_ok()
         .assert_json_path("id", order_id)
@@ -432,7 +429,6 @@ async fn a_guest_can_look_up_their_order_with_the_matching_email(app: Applicatio
 
 #[laravel::test]
 async fn order_lookup_returns_not_found_for_a_mismatched_email(app: Application) -> laravel::Result<()> {
-    // Given: a pending order placed by buyer@example.com.
     let product = register_product(&app, "Rice", true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 3).await;
@@ -447,12 +443,10 @@ async fn order_lookup_returns_not_found_for_a_mismatched_email(app: Application)
         .json();
     let order_id = order["id"].as_u64().unwrap();
 
-    // When: the order is fetched with a different email.
     let response = app
         .get(format!("/orders/{order_id}?email=someone-else@example.com"))
         .await;
 
-    // Then: the lookup fails with the same 404 as a missing order.
     response
         .assert_status(404)
         .assert_json_path("message", "Order not found.");
@@ -462,7 +456,6 @@ async fn order_lookup_returns_not_found_for_a_mismatched_email(app: Application)
 
 #[laravel::test]
 async fn order_lookup_returns_the_same_not_found_for_a_missing_order(app: Application) -> laravel::Result<()> {
-    // Given: no order exists at the requested id.
     let product = register_product(&app, "Rice", true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 3).await;
@@ -477,12 +470,10 @@ async fn order_lookup_returns_the_same_not_found_for_a_missing_order(app: Applic
         .json();
     let order_id = order["id"].as_u64().unwrap();
 
-    // When: an id that does not exist is fetched with a valid email.
     let response = app
         .get(format!("/orders/{}?email=buyer@example.com", order_id + 100))
         .await;
 
-    // Then: the lookup fails with the same 404 message as a mismatched email.
     response
         .assert_status(404)
         .assert_json_path("message", "Order not found.");
@@ -492,9 +483,6 @@ async fn order_lookup_returns_the_same_not_found_for_a_missing_order(app: Applic
 
 #[laravel::test]
 async fn order_lookup_rejects_a_missing_email_parameter(app: Application) -> laravel::Result<()> {
-    // Given: a request to the order lookup route without a usable email parameter.
-    // When: the email parameter is absent or empty.
-    // Then: the request fails with a 400 naming the required email field.
     for uri in ["/orders/1", "/orders/1?email="] {
         app.get(uri)
             .await
@@ -508,9 +496,6 @@ async fn order_lookup_rejects_a_missing_email_parameter(app: Application) -> lar
 
 #[laravel::test]
 async fn order_lookup_rejects_a_malformed_or_too_long_email(app: Application) -> laravel::Result<()> {
-    // Given: a request to the order lookup route with an invalid email parameter.
-    // When: the email is malformed or longer than 255 characters.
-    // Then: the request fails with a 400 naming the email field.
     for (email, message) in [
         ("not-an-email", "The email field must be a valid email address."),
         (
@@ -536,8 +521,6 @@ async fn order_lookup_rejects_a_malformed_or_too_long_email(app: Application) ->
 
 #[laravel::test]
 async fn order_lookup_returns_not_found_for_an_unparseable_or_out_of_range_id(app: Application) -> laravel::Result<()> {
-    // Given: order ids that cannot name an existing order.
-    // When: the id is non-integer, negative, or zero.
     // Then: the request is a 404; "abc" never reaches the handler while -1 and 0 do.
     for (id, message) in [
         ("abc", "Not Found"),
@@ -555,9 +538,6 @@ async fn order_lookup_returns_not_found_for_an_unparseable_or_out_of_range_id(ap
 
 #[laravel::test]
 async fn orders_have_no_listing_endpoint(app: Application) -> laravel::Result<()> {
-    // Given: only POST /orders and GET /orders/{order_id} are registered.
-    // When: the bare orders path is fetched.
-    // Then: no listing endpoint answers; the path exists only for POST.
     app.get(ORDERS).await.assert_status(405);
 
     Ok(())
