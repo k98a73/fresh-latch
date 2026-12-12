@@ -43,6 +43,12 @@ pub struct StoredOrderItem {
     unit_price: i32,
 }
 
+#[laravel::query]
+pub struct OrderLookup {
+    #[validate(required, email, max_length(255))]
+    pub email: String,
+}
+
 pub async fn store(Valid(input): Valid<NewOrder>) -> laravel::Result<Created<StoredOrder>> {
     let mut errors = InvalidInput::new();
     let mut seen = HashSet::with_capacity(input.items.len());
@@ -126,6 +132,43 @@ pub async fn store(Valid(input): Valid<NewOrder>) -> laravel::Result<Created<Sto
     .await?;
 
     Ok(Created(StoredOrder {
+        id: order.id,
+        email: order.email,
+        status: order.status,
+        expires_at: order.expires_at,
+        items: items
+            .into_iter()
+            .map(|item| StoredOrderItem {
+                product_id: item.product_id,
+                quantity: item.quantity,
+                unit_price: item.unit_price,
+            })
+            .collect(),
+    }))
+}
+
+pub async fn show(
+    Params(order_id): Params<i64>,
+    Query(lookup): Query<OrderLookup>,
+) -> laravel::Result<Json<StoredOrder>> {
+    let order_id = u64::try_from(order_id).map_err(|_| laravel::abort_with(404, "Order not found."))?;
+
+    let Some(order) = Order::query()
+        .filter(Order::id.eq(order_id))
+        .filter(Order::email.eq(&lookup.email))
+        .first()
+        .await?
+    else {
+        laravel::abort!(404, "Order not found.");
+    };
+
+    let items = OrderItem::query()
+        .filter(OrderItem::order_id.eq(order.id))
+        .order_by(OrderItem::product_id)
+        .get()
+        .await?;
+
+    Ok(Json(StoredOrder {
         id: order.id,
         email: order.email,
         status: order.status,

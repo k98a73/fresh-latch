@@ -7,6 +7,7 @@ use crate::http::middleware::require_admin_key;
 pub fn routes(route: &mut Router) {
     route.get("/products", products::index);
     route.post("/orders", orders::store);
+    route.get("/orders/{order_id}", orders::show);
     route.post("/orders/{order_id}/payment", payments::store);
 
     route.prefix("/admin").middleware(require_admin_key).group(|route| {
