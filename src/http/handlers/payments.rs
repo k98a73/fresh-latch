@@ -5,8 +5,9 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::actions::expired_holds::release_held_stock;
 use crate::mail::OrderConfirmed;
-use crate::models::{Order, OrderItem, OrderStatus, Product};
+use crate::models::{Order, OrderStatus};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -70,18 +71,7 @@ pub async fn store(
                 })
                 .await?;
 
-                let items = OrderItem::query()
-                    .filter(OrderItem::order_id.eq(order.id))
-                    .order_by(OrderItem::product_id)
-                    .get()
-                    .await?;
-
-                for item in items {
-                    Product::query()
-                        .filter(Product::id.eq(item.product_id))
-                        .increment(Product::stock, item.quantity)
-                        .await?;
-                }
+                release_held_stock(order.id).await?;
             }
         }
 
