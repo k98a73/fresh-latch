@@ -37,8 +37,8 @@ pub async fn release() -> laravel::Result<ExpiredHoldRelease> {
 
     if failed > 0 {
         return Err(laravel::Error::msg(format!(
-            "Failed to release {failed} of {} expired hold candidate(s).",
-            report.candidates
+            "Failed to release {failed} of {} expired hold candidate(s). {} expired successfully.",
+            report.candidates, report.expired
         )));
     }
 
