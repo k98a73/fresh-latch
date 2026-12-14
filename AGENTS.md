@@ -45,6 +45,15 @@ A ticket is not done when the code works — it is done when Linear reflects it.
 
 When work hits a snag, fails, or requires non-obvious troubleshooting, record it in `docs/articles/` as raw material for future technical articles. Follow the template at [docs/articles/_template.md](docs/articles/_template.md): one file per service/tool named after it (no dates), topics appended as `##` sections. Never include secrets, account emails, project IDs, or tokens.
 
+## Rust build artifact cleanup
+
+Rust build artifacts can consume multiple gigabytes. When disk space is constrained, when switching tasks, or before ending a session after unusually large build or test runs, inspect the sizes of `target/`, `~/.cargo/build/laravel-rust`, and `~/.cargo/registry` and clean up regenerable artifacts as needed.
+
+- You may run `cargo clean` from the repository without asking when the local build outputs are no longer needed. These artifacts can be rebuilt.
+- Prefer `cargo clean` over manual deletion. Do not use `rm -rf` for Rust artifacts unless `cargo clean` cannot remove the specific stale artifact; explain the exact target and ask before manual deletion.
+- `~/.cargo/build/laravel-rust` is shared state outside the repository. Do not delete it without explicit user approval, even if it is large.
+- Do not clean artifacts while another build, test run, or agent session may be using them. After cleanup, tell the user what was removed and how much space was reclaimed.
+
 ## Environment and secrets
 
 `.env` is local-only and may contain secrets. Never print or commit secret values; use `.env.example` when documenting or changing the expected environment shape.
