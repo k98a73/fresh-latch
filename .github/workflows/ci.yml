@@ -2,8 +2,9 @@ name: CI
 
 on:
     push:
-        branches: ['**']
+        branches: [main]
     pull_request:
+    workflow_dispatch:
 
 permissions:
     contents: read
@@ -17,6 +18,7 @@ jobs:
         name: Betterleaks
         if: github.event_name == 'pull_request'
         runs-on: ubuntu-latest
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
               with:
@@ -37,6 +39,7 @@ jobs:
     rust:
         name: Rust
         runs-on: ubuntu-latest
+        timeout-minutes: 30
         services:
             postgres:
                 image: postgres:18-alpine
