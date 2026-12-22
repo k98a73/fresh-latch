@@ -13,7 +13,8 @@ pub struct ExpiredHoldRelease {
 pub async fn release() -> laravel::Result<ExpiredHoldRelease> {
     let candidate_ids = Order::query()
         .filter(Order::status.eq(OrderStatus::Pending))
-        .filter(db::raw!("expires_at <= clock_timestamp()"))
+        // A stable function lets the index bound expires_at; clock_timestamp() is volatile...
+        .filter(db::raw!("expires_at <= statement_timestamp()"))
         .order_by(Order::id)
         .pluck(Order::id)
         .await?;
