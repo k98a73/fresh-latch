@@ -1,3 +1,4 @@
+use laravel::db;
 use laravel::http::NoContent;
 use laravel::prelude::*;
 
@@ -12,18 +13,29 @@ pub struct StockAddition {
 
 pub async fn store(Params(product_id): Params<i64>, Valid(input): Valid<StockAddition>) -> laravel::Result<NoContent> {
     let product_id = u64::try_from(product_id).map_err(|_| laravel::abort_with(404, "Product not found."))?;
-    let product = Product::query().filter(Product::id.eq(product_id));
-    let updated = product
-        .filter(Product::stock.le(i32::MAX - input.quantity))
-        .increment(Product::stock, input.quantity)
-        .await?;
-
-    if updated == 0 {
-        if Product::find(product_id).await?.is_none() {
+    db::transaction(async |_| {
+        let product = Product::query().filter(Product::id.eq(product_id));
+        // Lock first so the next statement sees the holds of checkouts it waited for...
+        if product.clone().lock_for_update().first().await?.is_none() {
             laravel::abort!(404, "Product not found.");
         }
-        laravel::abort!(409, "Stock exceeds the maximum quantity.");
-    }
 
-    Ok(NoContent)
+        // Held units come back on release, so they count toward the limit...
+        let limit = i32::MAX - input.quantity;
+        let updated = product
+            .filter(db::raw!(
+                "stock <= {limit} - (SELECT COALESCE(SUM(order_items.quantity), 0) FROM order_items \
+                 JOIN orders ON orders.id = order_items.order_id \
+                 WHERE order_items.product_id = products.id AND orders.status = 'pending')"
+            ))
+            .increment(Product::stock, input.quantity)
+            .await?;
+
+        if updated == 0 {
+            laravel::abort!(409, "Stock exceeds the maximum quantity.");
+        }
+
+        Ok(NoContent)
+    })
+    .await
 }
