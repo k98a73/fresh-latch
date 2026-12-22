@@ -77,7 +77,7 @@ git config --local core.hooksPath .githooks
 
 ## Cloud Run へのデプロイ
 
-全ブランチの push と PR で CI の `Rust` ジョブが実行されます。GitHub の `main` に対するブランチ保護で **Require status checks to pass before merging** を有効にし、GitHub Actions の `Rust` を必須にすると、fmt・Clippy・テストのいずれかが失敗した PR のマージを止められます。[GitHub のブランチ保護](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
+PR と `main` への push で CI の `Rust` ジョブが実行されます。PR がないブランチで CI を動かすときは、Actions タブの **Run workflow** から手動で実行します。GitHub の `main` に対するブランチ保護で **Require status checks to pass before merging** を有効にし、GitHub Actions の `Rust` を必須にすると、fmt・Clippy・テストのいずれかが失敗した PR のマージを止められます。[GitHub のブランチ保護](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
 
 `main` への push で `Rust` が成功すると、コンテナを Artifact Registry に push します。同じイメージで Cloud Run Job `fresh-latch-migrate` を実行し、マイグレーションが成功した後に公開サービス `fresh-latch` を更新します。Cloud Run は起動時に `/up` を確認し、GitHub Actions もサービスの URL に対して `/up` が HTTP 200 を返すことを確認します。
 
