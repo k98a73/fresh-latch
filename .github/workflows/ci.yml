@@ -102,6 +102,7 @@ jobs:
             APP_URL: ${{ vars.APP_URL }}
             CLOUD_RUN_SERVICE: fresh-latch
             CLOUD_RUN_MIGRATION_JOB: fresh-latch-migrate
+            CLOUD_RUN_RELEASE_JOB: fresh-latch-release-expired-holds
         steps:
             - uses: actions/checkout@v7
 
@@ -163,3 +164,30 @@ jobs:
                       --retry-max-time 120 --max-time 15 --output /dev/null --write-out '%{http_code}' "$url/up")
                   printf 'Cloud Run /up returned HTTP %s\n' "$status"
                   [[ "$status" == 200 ]]
+
+                  gcloud run jobs deploy "$CLOUD_RUN_RELEASE_JOB" \
+                      --project="$GCP_PROJECT_ID" --region="$GCP_REGION" \
+                      --image="$IMAGE" --service-account="$CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT" \
+                      --command=/app/fresh-latch --args=orders:release-expired-holds \
+                      --tasks=1 --max-retries=0 --task-timeout=300s \
+                      --set-env-vars='APP_ENV=production,APP_DEBUG=false,DB_CONNECTION=postgres' \
+                      --set-secrets='APP_KEY=fresh-latch-app-key:latest,DATABASE_URL=fresh-latch-database-url:latest' \
+                      --quiet
+
+                  scheduler="fresh-latch-scheduler@$GCP_PROJECT_ID.iam.gserviceaccount.com"
+                  gcloud run jobs add-iam-policy-binding "$CLOUD_RUN_RELEASE_JOB" \
+                      --project="$GCP_PROJECT_ID" --region="$GCP_REGION" \
+                      --member="serviceAccount:$scheduler" --role=roles/run.invoker \
+                      --quiet
+
+                  verb=create
+                  if gcloud scheduler jobs describe "$CLOUD_RUN_RELEASE_JOB" \
+                      --project="$GCP_PROJECT_ID" --location="$GCP_REGION" >/dev/null 2>&1; then
+                      verb=update
+                  fi
+                  gcloud scheduler jobs "$verb" http "$CLOUD_RUN_RELEASE_JOB" \
+                      --project="$GCP_PROJECT_ID" --location="$GCP_REGION" \
+                      --schedule='* * * * *' --http-method=POST \
+                      --uri="https://run.googleapis.com/v2/projects/$GCP_PROJECT_ID/locations/$GCP_REGION/jobs/$CLOUD_RUN_RELEASE_JOB:run" \
+                      --oauth-service-account-email="$scheduler" \
+                      --quiet
