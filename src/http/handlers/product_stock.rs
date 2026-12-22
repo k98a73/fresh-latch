@@ -20,7 +20,6 @@ pub async fn store(Params(product_id): Params<i64>, Valid(input): Valid<StockAdd
             laravel::abort!(404, "Product not found.");
         }
 
-        // Held units come back on release, so they count toward the limit...
         let limit = i32::MAX - input.quantity;
         let updated = product
             .filter(db::raw!(

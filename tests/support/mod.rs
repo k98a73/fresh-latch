@@ -1,8 +1,7 @@
 //! Races whose requests each use their own PostgreSQL connection.
 //!
 //! `refresh_database` runs a whole test on one connection, so nothing in such a test can block
-//! on a row lock. A race test instead migrates a throwaway database, holds the contested row
-//! until every contender is waiting for it, and then lets them all go.
+//! on a row lock.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -15,7 +14,6 @@ use laravel::testing::prelude::*;
 
 const DEADLINE: Duration = Duration::from_secs(20);
 
-/// An application on a migrated database of its own, dropped with the application.
 pub fn race_app() -> Application {
     static SEQUENCE: AtomicU32 = AtomicU32::new(0);
 
@@ -25,7 +23,7 @@ pub fn race_app() -> Application {
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos(),
         SEQUENCE.fetch_add(1, Ordering::Relaxed),
     );
-    execute_as_admin(format!("CREATE DATABASE {database}"));
+    execute_on_configured_database(format!("CREATE DATABASE {database}"));
     let guard = DropDatabase(database.clone());
 
     on_own_runtime(|| async {
@@ -109,8 +107,7 @@ fn app_on(database: String) -> ApplicationBuilder {
         })
 }
 
-/// Run SQL on the database the tests are configured with.
-fn execute_as_admin(sql: String) {
+fn execute_on_configured_database(sql: String) {
     on_own_runtime(|| async {
         let app = app::testing::configure_without_refresh().create();
         app.scope(async || {
@@ -143,6 +140,6 @@ struct DropDatabase(String);
 
 impl Drop for DropDatabase {
     fn drop(&mut self) {
-        execute_as_admin(format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", self.0));
+        execute_on_configured_database(format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", self.0));
     }
 }

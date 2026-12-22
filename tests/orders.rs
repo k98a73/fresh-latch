@@ -10,6 +10,7 @@ const ADMIN_KEY: &str = "catalog-test-key";
 const KEY_HEADER: &str = "X-Admin-API-Key";
 const ADMIN_PRODUCTS: &str = "/admin/products";
 const ORDERS: &str = "/orders";
+const INITIAL_STOCK: i32 = 4;
 
 #[laravel::test]
 async fn a_guest_can_check_out_and_hold_stock(app: Application) -> laravel::Result<()> {
@@ -583,7 +584,7 @@ async fn concurrent_multi_product_checkouts_never_oversell_or_partially_hold(app
     for name in ["Rice", "Tea", "Miso"] {
         let product = register_product(&app, name, 500, true, 2).await;
         let product_id = product["id"].as_u64().unwrap();
-        add_stock(&app, product_id, 4).await;
+        add_stock(&app, product_id, INITIAL_STOCK).await;
         product_ids.push(product_id);
     }
 
@@ -626,8 +627,7 @@ async fn concurrent_multi_product_checkouts_never_oversell_or_partially_hold(app
             .filter(OrderItem::product_id.eq(*product_id))
             .sum(OrderItem::quantity)
             .await?;
-        // Every order holds all three products, so held + stock restores the initial 4.
-        assert_eq!(i64::from(4), i64::from(product.stock) + held.unwrap_or(0));
+        assert_eq!(i64::from(INITIAL_STOCK), i64::from(product.stock) + held.unwrap_or(0));
     }
 
     Ok(())
