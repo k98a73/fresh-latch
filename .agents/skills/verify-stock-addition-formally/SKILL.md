@@ -19,7 +19,7 @@ The script verifies the jar checksum, runs TLC in a scratch directory, and retur
 
 ## Coverage and sync
 
-Last synced to commit `0be058c` (ft/k98-50-order-lookup HEAD); the hold-aware limit was added after it, so advance this once that change is committed. Review the working-tree diff against that commit for these paths and check any change to the locked Laravel for Rust version or PostgreSQL transaction isolation.
+Last synced to commit `adb3082` (ft/k98-52-expired-hold-release-batch HEAD); the hold-aware limit and the expired-hold batch release (which reuses `release_held_stock`) are covered by the current model. Review the working-tree diff against that commit for these paths and check any change to the locked Laravel for Rust version or PostgreSQL transaction isolation.
 
 | Code | Model |
 | --- | --- |
