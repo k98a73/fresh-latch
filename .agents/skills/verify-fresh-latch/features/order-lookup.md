@@ -7,7 +7,7 @@ A Guest Buyer fetches their Order by id together with the email given at checkou
 - A matching id and email return 200 with `status`, `items`, and `expires_at`.
 - A mismatched email and a nonexistent id both return 404 with `Order not found.`
 - A missing, empty, or malformed `email` parameter returns 400.
-- A non-integer, negative, or zero id returns 404; `GET /orders` (listing) is not registered.
+- A non-integer, negative, or zero id returns 404; `GET /orders` (listing) returns 405 because `/orders` is registered only for POST.
 
 ## How to get to it (user POV)
 
@@ -33,7 +33,7 @@ request lookup-wrong-email 404 GET "/orders/$order_id?email=other@example.com" p
 request lookup-unknown-id 404 GET "/orders/999999?email=buyer@example.com" public
 request lookup-no-email 400 GET "/orders/$order_id" public
 request lookup-bad-email 400 GET "/orders/$order_id?email=not-an-email" public
-request lookup-list 404 GET /orders public
+request lookup-list 405 GET /orders public
 ```
 
 ## Gotchas
