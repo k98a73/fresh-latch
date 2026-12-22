@@ -40,11 +40,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
+          $ref: '#/components/responses/InvalidInput'
           description: Request validation failed, including when the same product_id appears in more than one item
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InvalidInputBody'
   /orders/{order_id}:
     get:
       summary: Look up an order by id and email
@@ -222,20 +219,18 @@ components:
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/InvalidInputBody'
+            type: object
+            required: [message, errors]
+            properties:
+              message:
+                type: string
+              errors:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: string
   schemas:
-    InvalidInputBody:
-      type: object
-      required: [message, errors]
-      properties:
-        message:
-          type: string
-        errors:
-          type: object
-          additionalProperties:
-            type: array
-            items:
-              type: string
     ProductId:
       type: integer
       format: int64
