@@ -1,9 +1,14 @@
+use app::models::Order;
+use laravel::model::update;
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
 use serde_json::Value;
 
 const ADMIN_KEY: &str = "catalog-test-key";
 const KEY_HEADER: &str = "X-Admin-API-Key";
 const ADMIN_PRODUCTS: &str = "/admin/products";
+const BUYER: &str = "buyer@example.com";
 
 #[laravel::test]
 async fn admin_routes_require_a_valid_api_key(app: Application) {
@@ -269,6 +274,72 @@ async fn adding_stock_to_an_unknown_product_returns_not_found(app: Application) 
     }
 }
 
+#[laravel::test]
+async fn stock_addition_counts_held_quantities_toward_the_limit(app: Application) {
+    // Given: Two of five units are held by a pending order.
+    // When: The admin adds one unit more than the hold leaves room for, then exactly the room left.
+    // Then: The first is rejected, the second accepted, and releasing the hold restores it to the maximum.
+    let id = stocked_product(&app, 5).await;
+    let order_id = place_order(&app, id, 2).await;
+
+    add_stock(&app, id, i32::MAX - 4)
+        .await
+        .assert_status(409)
+        .assert_json_path("message", "Stock exceeds the maximum quantity.");
+    assert_available(&app, 3).await;
+
+    add_stock(&app, id, i32::MAX - 5).await.assert_status(204);
+    pay(&app, order_id, "failure").await;
+    assert_available(&app, i32::MAX).await;
+}
+
+#[laravel::test]
+async fn stock_addition_ignores_orders_that_no_longer_hold_stock(app: Application) -> laravel::Result<()> {
+    // Given: A failed order and an expired order whose units are back in stock.
+    // When: The admin fills the product to the maximum.
+    // Then: The addition is accepted.
+    let id = stocked_product(&app, 5).await;
+    let failed = place_order(&app, id, 2).await;
+    pay(&app, failed, "failure").await;
+    let expired = place_order(&app, id, 2).await;
+    let mut order = Order::find_or_fail(expired).await?;
+    update!(order {
+        expires_at: laravel::now().minus(1.minutes())
+    })
+    .await?;
+    app.command("orders:release-expired-holds").await.assert_successful();
+
+    add_stock(&app, id, i32::MAX - 5).await.assert_status(204);
+    assert_available(&app, i32::MAX).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn stock_addition_ignores_confirmed_quantities(app: Application) {
+    // Given: Two of five units are sold to a confirmed order, which never returns them.
+    // When: The admin fills the remaining three units to the maximum.
+    // Then: The addition is accepted.
+    let id = stocked_product(&app, 5).await;
+    let order_id = place_order(&app, id, 2).await;
+    pay(&app, order_id, "success").await;
+
+    add_stock(&app, id, i32::MAX - 3).await.assert_status(204);
+    assert_available(&app, i32::MAX).await;
+}
+
+#[laravel::test]
+async fn stock_addition_ignores_holds_on_other_products(app: Application) {
+    // Given: A hold on another product only.
+    // When: The admin fills an empty product to the maximum.
+    // Then: The addition is accepted.
+    let held = stocked_product(&app, 5).await;
+    place_order(&app, held, 2).await;
+    let other = register_product(&app, "Tea", true).await["id"].as_u64().unwrap();
+
+    add_stock(&app, other, i32::MAX).await.assert_status(204);
+}
+
 fn app_without_admin_key() -> Application {
     app::testing::configure().with_env("ADMIN_API_KEY", "").create()
 }
@@ -284,4 +355,41 @@ async fn register_product(app: &Application, name: &str, on_sale: bool) -> Value
         .await
         .assert_status(201)
         .json()
+}
+
+async fn stocked_product(app: &Application, quantity: i32) -> u64 {
+    let id = register_product(app, "Rice", true).await["id"].as_u64().unwrap();
+    add_stock(app, id, quantity).await.assert_status(204);
+    id
+}
+
+async fn add_stock(app: &Application, product_id: u64, quantity: i32) -> TestResponse {
+    app.post(format!("/admin/products/{product_id}/stock"))
+        .header(KEY_HEADER, ADMIN_KEY)
+        .json(json!({ "quantity": quantity }))
+        .await
+}
+
+async fn place_order(app: &Application, product_id: u64, quantity: i32) -> u64 {
+    app.post("/orders")
+        .json(json!({ "email": BUYER, "items": [{ "product_id": product_id, "quantity": quantity }] }))
+        .await
+        .assert_status(201)
+        .json()["id"]
+        .as_u64()
+        .unwrap()
+}
+
+async fn pay(app: &Application, order_id: u64, outcome: &str) {
+    app.post(format!("/orders/{order_id}/payment"))
+        .json(json!({ "email": BUYER, "outcome": outcome }))
+        .await
+        .assert_ok();
+}
+
+async fn assert_available(app: &Application, quantity: i32) {
+    app.get("/products")
+        .await
+        .assert_ok()
+        .assert_json_path("0.available_quantity", quantity);
 }

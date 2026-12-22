@@ -1,7 +1,7 @@
 # fresh-latch
 注文が同時に入っても、在庫を超えて販売することを防ぐ食品注文APIです。
 
-Codex で設計・実装・検証を進めるときは、リポジトリに同梱した [pstack の使い方](pstack/README.md) を参照してください。
+Claude Code で設計・実装・検証を進めるときは、リポジトリに同梱した [pstack の使い方](.agents/pstack/README.md) を参照してください。
 
 ## ローカルでデータベースを使う
 

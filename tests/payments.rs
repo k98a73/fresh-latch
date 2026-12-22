@@ -1,3 +1,5 @@
+mod support;
+
 use app::mail::OrderConfirmed;
 use app::models::{Order, OrderStatus, Product};
 use laravel::mail;
@@ -180,7 +182,7 @@ async fn payment_rejects_missing_or_invalid_input(app: Application) -> laravel::
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = support::race_app)]
 async fn concurrent_successful_payments_confirm_once_and_email_once(app: Application) -> laravel::Result<()> {
     let product = register_product(&app, "Rice", true, 5).await;
     let product_id = product["id"].as_u64().unwrap();
@@ -189,13 +191,18 @@ async fn concurrent_successful_payments_confirm_once_and_email_once(app: Applica
 
     let mail = mail::fake();
 
-    let statuses = task::map(0..10, 10, async |_| {
-        let response = app
-            .post(payment_url(order_id))
-            .json(json!({ "email": "buyer@example.com", "outcome": "success" }))
-            .await;
-        Ok::<u16, laravel::Error>(response.status().as_u16())
-    })
+    let statuses = support::contend(
+        "orders",
+        order_id,
+        10,
+        task::map(0..10, 10, async |_| {
+            let response = app
+                .post(payment_url(order_id))
+                .json(json!({ "email": "buyer@example.com", "outcome": "success" }))
+                .await;
+            Ok::<u16, laravel::Error>(response.status().as_u16())
+        }),
+    )
     .await?;
 
     assert_eq!(statuses.iter().filter(|&&status| status == 200).count(), 1);
@@ -209,7 +216,7 @@ async fn concurrent_successful_payments_confirm_once_and_email_once(app: Applica
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = support::race_app)]
 async fn concurrent_failed_payments_fail_once_and_release_once(app: Application) -> laravel::Result<()> {
     let product = register_product(&app, "Rice", true, 5).await;
     let product_id = product["id"].as_u64().unwrap();
@@ -218,13 +225,18 @@ async fn concurrent_failed_payments_fail_once_and_release_once(app: Application)
 
     let mail = mail::fake();
 
-    let statuses = task::map(0..10, 10, async |_| {
-        let response = app
-            .post(payment_url(order_id))
-            .json(json!({ "email": "buyer@example.com", "outcome": "failure" }))
-            .await;
-        Ok::<u16, laravel::Error>(response.status().as_u16())
-    })
+    let statuses = support::contend(
+        "orders",
+        order_id,
+        10,
+        task::map(0..10, 10, async |_| {
+            let response = app
+                .post(payment_url(order_id))
+                .json(json!({ "email": "buyer@example.com", "outcome": "failure" }))
+                .await;
+            Ok::<u16, laravel::Error>(response.status().as_u16())
+        }),
+    )
     .await?;
 
     assert_eq!(statuses.iter().filter(|&&status| status == 200).count(), 1);

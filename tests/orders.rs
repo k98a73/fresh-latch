@@ -1,3 +1,5 @@
+mod support;
+
 use app::models::{Order, OrderItem, OrderStatus, Product};
 use laravel::task;
 use laravel::testing::prelude::*;
@@ -8,6 +10,7 @@ const ADMIN_KEY: &str = "catalog-test-key";
 const KEY_HEADER: &str = "X-Admin-API-Key";
 const ADMIN_PRODUCTS: &str = "/admin/products";
 const ORDERS: &str = "/orders";
+const INITIAL_STOCK: i32 = 4;
 
 #[laravel::test]
 async fn a_guest_can_check_out_and_hold_stock(app: Application) -> laravel::Result<()> {
@@ -532,22 +535,27 @@ async fn checkout_rejects_items_mixing_valid_and_invalid_products(app: Applicati
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = support::race_app)]
 async fn concurrent_checkouts_never_oversell_the_stock(app: Application) -> laravel::Result<()> {
     let product = register_product(&app, "Rice", 500, true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 5).await;
 
-    let statuses = task::map(0..10, 10, async |_| {
-        let response = app
-            .post(ORDERS)
-            .json(json!({
-                "email": "buyer@example.com",
-                "items": [{ "product_id": product_id, "quantity": 1 }]
-            }))
-            .await;
-        Ok::<u16, laravel::Error>(response.status().as_u16())
-    })
+    let statuses = support::contend(
+        "products",
+        product_id,
+        10,
+        task::map(0..10, 10, async |_| {
+            let response = app
+                .post(ORDERS)
+                .json(json!({
+                    "email": "buyer@example.com",
+                    "items": [{ "product_id": product_id, "quantity": 1 }]
+                }))
+                .await;
+            Ok::<u16, laravel::Error>(response.status().as_u16())
+        }),
+    )
     .await?;
 
     let created = statuses.iter().filter(|&&status| status == 201).count();
@@ -569,32 +577,37 @@ async fn concurrent_checkouts_never_oversell_the_stock(app: Application) -> lara
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = support::race_app)]
 async fn concurrent_multi_product_checkouts_never_oversell_or_partially_hold(app: Application) -> laravel::Result<()> {
     // Given: three on-sale products each holding four units.
     let mut product_ids = Vec::new();
     for name in ["Rice", "Tea", "Miso"] {
         let product = register_product(&app, name, 500, true, 2).await;
         let product_id = product["id"].as_u64().unwrap();
-        add_stock(&app, product_id, 4).await;
+        add_stock(&app, product_id, INITIAL_STOCK).await;
         product_ids.push(product_id);
     }
 
     // When: ten buyers race to check out one unit of every product at once.
-    let statuses = task::map(0..10, 10, async |_| {
-        let response = app
-            .post(ORDERS)
-            .json(json!({
-                "email": "buyer@example.com",
-                "items": [
-                    { "product_id": product_ids[0], "quantity": 1 },
-                    { "product_id": product_ids[1], "quantity": 1 },
-                    { "product_id": product_ids[2], "quantity": 1 }
-                ]
-            }))
-            .await;
-        Ok::<u16, laravel::Error>(response.status().as_u16())
-    })
+    let statuses = support::contend(
+        "products",
+        product_ids[0],
+        10,
+        task::map(0..10, 10, async |_| {
+            let response = app
+                .post(ORDERS)
+                .json(json!({
+                    "email": "buyer@example.com",
+                    "items": [
+                        { "product_id": product_ids[0], "quantity": 1 },
+                        { "product_id": product_ids[1], "quantity": 1 },
+                        { "product_id": product_ids[2], "quantity": 1 }
+                    ]
+                }))
+                .await;
+            Ok::<u16, laravel::Error>(response.status().as_u16())
+        }),
+    )
     .await?;
 
     // Then: four orders win the whole basket; the rest conflict and hold nothing.
@@ -614,8 +627,7 @@ async fn concurrent_multi_product_checkouts_never_oversell_or_partially_hold(app
             .filter(OrderItem::product_id.eq(*product_id))
             .sum(OrderItem::quantity)
             .await?;
-        // Every order holds all three products, so held + stock restores the initial 4.
-        assert_eq!(i64::from(4), i64::from(product.stock) + held.unwrap_or(0));
+        assert_eq!(i64::from(INITIAL_STOCK), i64::from(product.stock) + held.unwrap_or(0));
     }
 
     Ok(())
