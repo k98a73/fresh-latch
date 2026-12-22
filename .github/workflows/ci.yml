@@ -165,7 +165,7 @@ jobs:
             APP_URL: ${{ vars.APP_URL }}
             CLOUD_RUN_SERVICE: fresh-latch
             CLOUD_RUN_MIGRATION_JOB: fresh-latch-migrate
-            CLOUD_RUN_RELEASE_JOB: fresh-latch-release-expired-holds
+            SCHEDULER_JOB: fresh-latch-release-expired-holds
         steps:
             - uses: actions/checkout@v7
 
@@ -209,7 +209,7 @@ jobs:
                       --port=8080 --no-invoker-iam-check \
                       --startup-probe='httpGet.path=/up,httpGet.port=8080' \
                       --set-env-vars="APP_ENV=production,APP_DEBUG=false,DB_CONNECTION=postgres,APP_URL=$APP_URL" \
-                      --set-secrets='APP_KEY=fresh-latch-app-key:latest,DATABASE_URL=fresh-latch-database-url:latest,ADMIN_API_KEY=fresh-latch-admin-api-key:latest' \
+                      --set-secrets='APP_KEY=fresh-latch-app-key:latest,DATABASE_URL=fresh-latch-database-url:latest,ADMIN_API_KEY=fresh-latch-admin-api-key:latest,SCHEDULER_KEY=fresh-latch-scheduler-key:latest' \
                       --quiet
 
                   url=$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
@@ -219,29 +219,18 @@ jobs:
                   printf 'Cloud Run /up returned HTTP %s\n' "$status"
                   [[ "$status" == 200 ]]
 
-                  gcloud run jobs deploy "$CLOUD_RUN_RELEASE_JOB" \
-                      --project="$GCP_PROJECT_ID" --region="$GCP_REGION" \
-                      --image="$IMAGE" --service-account="$CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT" \
-                      --command=/app/fresh-latch --args=orders:release-expired-holds \
-                      --tasks=1 --max-retries=0 --task-timeout=300s \
-                      --set-env-vars='APP_ENV=production,APP_DEBUG=false,DB_CONNECTION=postgres' \
-                      --set-secrets='APP_KEY=fresh-latch-app-key:latest,DATABASE_URL=fresh-latch-database-url:latest' \
-                      --quiet
+                  key=$(gcloud secrets versions access latest \
+                      --project="$GCP_PROJECT_ID" --secret=fresh-latch-scheduler-key)
+                  echo "::add-mask::$key"
 
-                  scheduler="fresh-latch-scheduler@$GCP_PROJECT_ID.iam.gserviceaccount.com"
-                  gcloud run jobs add-iam-policy-binding "$CLOUD_RUN_RELEASE_JOB" \
-                      --project="$GCP_PROJECT_ID" --region="$GCP_REGION" \
-                      --member="serviceAccount:$scheduler" --role=roles/run.invoker \
-                      --quiet
-
-                  verb=create
-                  if gcloud scheduler jobs describe "$CLOUD_RUN_RELEASE_JOB" \
+                  if gcloud scheduler jobs describe "$SCHEDULER_JOB" \
                       --project="$GCP_PROJECT_ID" --location="$GCP_REGION" >/dev/null 2>&1; then
-                      verb=update
+                      change=(update http "$SCHEDULER_JOB" --clear-auth-token --update-headers="X-Scheduler-Key=$key")
+                  else
+                      change=(create http "$SCHEDULER_JOB" --headers="X-Scheduler-Key=$key")
                   fi
-                  gcloud scheduler jobs "$verb" http "$CLOUD_RUN_RELEASE_JOB" \
+                  gcloud scheduler jobs "${change[@]}" \
                       --project="$GCP_PROJECT_ID" --location="$GCP_REGION" \
                       --schedule='* * * * *' --http-method=POST \
-                      --uri="https://run.googleapis.com/v2/projects/$GCP_PROJECT_ID/locations/$GCP_REGION/jobs/$CLOUD_RUN_RELEASE_JOB:run" \
-                      --oauth-service-account-email="$scheduler" \
-                      --quiet
+                      --uri="$url/internal/expired-holds/release" \
+                      --quiet >/dev/null
