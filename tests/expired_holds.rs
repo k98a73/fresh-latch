@@ -1,3 +1,5 @@
+mod support;
+
 use app::actions::expired_holds;
 use app::models::{Order, OrderStatus, Product};
 use laravel::db;
@@ -210,7 +212,7 @@ async fn one_failed_release_does_not_stop_later_orders_and_the_command_fails(app
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = support::race_app)]
 async fn concurrent_batches_expire_the_same_order_and_release_its_stock_once(app: Application) -> laravel::Result<()> {
     // Given: an expired pending order visible to every batch run.
     let product = register_product(&app, "Rice", true, 5).await;
@@ -220,10 +222,15 @@ async fn concurrent_batches_expire_the_same_order_and_release_its_stock_once(app
     expire_at(order_id, db_now().await?).await?;
 
     // When: eight batch runs race on the same order.
-    let reports = task::map(0..8, 8, async |_| {
-        let report = expired_holds::release().await?;
-        Ok::<(usize, usize), laravel::Error>((report.candidates, report.expired))
-    })
+    let reports = support::contend(
+        "orders",
+        order_id,
+        8,
+        task::map(0..8, 8, async |_| {
+            let report = expired_holds::release().await?;
+            Ok::<(usize, usize), laravel::Error>((report.candidates, report.expired))
+        }),
+    )
     .await?;
 
     // Then: exactly one run performs the transition; the rest see it already done.
@@ -235,7 +242,7 @@ async fn concurrent_batches_expire_the_same_order_and_release_its_stock_once(app
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = support::race_app)]
 async fn a_failed_payment_racing_the_batch_after_the_deadline_releases_stock_once(
     app: Application,
 ) -> laravel::Result<()> {
@@ -247,18 +254,23 @@ async fn a_failed_payment_racing_the_batch_after_the_deadline_releases_stock_onc
     expire_at(order_id, db_now().await?).await?;
 
     // When: failed payments and batch runs race on the order lock.
-    let statuses = task::map(0..8, 8, async |index| {
-        if index % 2 == 0 {
-            let response = app
-                .post(payment_url(order_id))
-                .json(json!({ "email": "buyer@example.com", "outcome": "failure" }))
-                .await;
-            Ok::<u16, laravel::Error>(response.status().as_u16())
-        } else {
-            app.command(RELEASE).await.assert_successful();
-            Ok::<u16, laravel::Error>(0)
-        }
-    })
+    let statuses = support::contend(
+        "orders",
+        order_id,
+        8,
+        task::map(0..8, 8, async |index| {
+            if index % 2 == 0 {
+                let response = app
+                    .post(payment_url(order_id))
+                    .json(json!({ "email": "buyer@example.com", "outcome": "failure" }))
+                    .await;
+                Ok::<u16, laravel::Error>(response.status().as_u16())
+            } else {
+                app.command(RELEASE).await.assert_successful();
+                Ok::<u16, laravel::Error>(0)
+            }
+        }),
+    )
     .await?;
 
     // Then: every payment loses to the deadline, the order is expired, and the
@@ -272,7 +284,7 @@ async fn a_failed_payment_racing_the_batch_after_the_deadline_releases_stock_onc
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = support::race_app)]
 async fn a_failed_payment_racing_the_batch_before_the_deadline_releases_stock_once(
     app: Application,
 ) -> laravel::Result<()> {
@@ -283,18 +295,23 @@ async fn a_failed_payment_racing_the_batch_before_the_deadline_releases_stock_on
     let order_id = place_order(&app, "buyer@example.com", &[(product_id, 2)]).await;
 
     // When: failed payments and batch runs race on the order lock.
-    let statuses = task::map(0..8, 8, async |index| {
-        if index % 2 == 0 {
-            let response = app
-                .post(payment_url(order_id))
-                .json(json!({ "email": "buyer@example.com", "outcome": "failure" }))
-                .await;
-            Ok::<u16, laravel::Error>(response.status().as_u16())
-        } else {
-            app.command(RELEASE).await.assert_successful();
-            Ok::<u16, laravel::Error>(0)
-        }
-    })
+    let statuses = support::contend(
+        "orders",
+        order_id,
+        4,
+        task::map(0..8, 8, async |index| {
+            if index % 2 == 0 {
+                let response = app
+                    .post(payment_url(order_id))
+                    .json(json!({ "email": "buyer@example.com", "outcome": "failure" }))
+                    .await;
+                Ok::<u16, laravel::Error>(response.status().as_u16())
+            } else {
+                app.command(RELEASE).await.assert_successful();
+                Ok::<u16, laravel::Error>(0)
+            }
+        }),
+    )
     .await?;
 
     // Then: one payment fails the order, the batch does nothing, and the stock
@@ -308,7 +325,7 @@ async fn a_failed_payment_racing_the_batch_before_the_deadline_releases_stock_on
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = support::race_app)]
 async fn a_successful_payment_racing_the_batch_after_the_deadline_cannot_confirm(
     app: Application,
 ) -> laravel::Result<()> {
@@ -320,18 +337,23 @@ async fn a_successful_payment_racing_the_batch_after_the_deadline_cannot_confirm
     expire_at(order_id, db_now().await?).await?;
 
     // When: successful payments and batch runs race on the order lock.
-    let statuses = task::map(0..8, 8, async |index| {
-        if index % 2 == 0 {
-            let response = app
-                .post(payment_url(order_id))
-                .json(json!({ "email": "buyer@example.com", "outcome": "success" }))
-                .await;
-            Ok::<u16, laravel::Error>(response.status().as_u16())
-        } else {
-            app.command(RELEASE).await.assert_successful();
-            Ok(0)
-        }
-    })
+    let statuses = support::contend(
+        "orders",
+        order_id,
+        8,
+        task::map(0..8, 8, async |index| {
+            if index % 2 == 0 {
+                let response = app
+                    .post(payment_url(order_id))
+                    .json(json!({ "email": "buyer@example.com", "outcome": "success" }))
+                    .await;
+                Ok::<u16, laravel::Error>(response.status().as_u16())
+            } else {
+                app.command(RELEASE).await.assert_successful();
+                Ok(0)
+            }
+        }),
+    )
     .await?;
 
     // Then: every payment is rejected, the order expires once, and the stock
@@ -345,7 +367,7 @@ async fn a_successful_payment_racing_the_batch_after_the_deadline_cannot_confirm
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = support::race_app)]
 async fn a_successful_payment_before_the_deadline_stays_confirmed_and_keeps_the_hold(
     app: Application,
 ) -> laravel::Result<()> {
@@ -356,18 +378,23 @@ async fn a_successful_payment_before_the_deadline_stays_confirmed_and_keeps_the_
     let order_id = place_order(&app, "buyer@example.com", &[(product_id, 2)]).await;
 
     // When: successful payments and batch runs race on the order lock.
-    let statuses = task::map(0..8, 8, async |index| {
-        if index % 2 == 0 {
-            let response = app
-                .post(payment_url(order_id))
-                .json(json!({ "email": "buyer@example.com", "outcome": "success" }))
-                .await;
-            Ok::<u16, laravel::Error>(response.status().as_u16())
-        } else {
-            app.command(RELEASE).await.assert_successful();
-            Ok::<u16, laravel::Error>(0)
-        }
-    })
+    let statuses = support::contend(
+        "orders",
+        order_id,
+        4,
+        task::map(0..8, 8, async |index| {
+            if index % 2 == 0 {
+                let response = app
+                    .post(payment_url(order_id))
+                    .json(json!({ "email": "buyer@example.com", "outcome": "success" }))
+                    .await;
+                Ok::<u16, laravel::Error>(response.status().as_u16())
+            } else {
+                app.command(RELEASE).await.assert_successful();
+                Ok::<u16, laravel::Error>(0)
+            }
+        }),
+    )
     .await?;
 
     // Then: one payment confirms, the batch releases nothing, and the stock

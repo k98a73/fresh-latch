@@ -1,3 +1,5 @@
+mod support;
+
 use app::models::{Order, OrderItem, OrderStatus, Product};
 use laravel::task;
 use laravel::testing::prelude::*;
@@ -532,22 +534,27 @@ async fn checkout_rejects_items_mixing_valid_and_invalid_products(app: Applicati
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = support::race_app)]
 async fn concurrent_checkouts_never_oversell_the_stock(app: Application) -> laravel::Result<()> {
     let product = register_product(&app, "Rice", 500, true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 5).await;
 
-    let statuses = task::map(0..10, 10, async |_| {
-        let response = app
-            .post(ORDERS)
-            .json(json!({
-                "email": "buyer@example.com",
-                "items": [{ "product_id": product_id, "quantity": 1 }]
-            }))
-            .await;
-        Ok::<u16, laravel::Error>(response.status().as_u16())
-    })
+    let statuses = support::contend(
+        "products",
+        product_id,
+        10,
+        task::map(0..10, 10, async |_| {
+            let response = app
+                .post(ORDERS)
+                .json(json!({
+                    "email": "buyer@example.com",
+                    "items": [{ "product_id": product_id, "quantity": 1 }]
+                }))
+                .await;
+            Ok::<u16, laravel::Error>(response.status().as_u16())
+        }),
+    )
     .await?;
 
     let created = statuses.iter().filter(|&&status| status == 201).count();
@@ -569,7 +576,7 @@ async fn concurrent_checkouts_never_oversell_the_stock(app: Application) -> lara
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = support::race_app)]
 async fn concurrent_multi_product_checkouts_never_oversell_or_partially_hold(app: Application) -> laravel::Result<()> {
     // Given: three on-sale products each holding four units.
     let mut product_ids = Vec::new();
@@ -581,20 +588,25 @@ async fn concurrent_multi_product_checkouts_never_oversell_or_partially_hold(app
     }
 
     // When: ten buyers race to check out one unit of every product at once.
-    let statuses = task::map(0..10, 10, async |_| {
-        let response = app
-            .post(ORDERS)
-            .json(json!({
-                "email": "buyer@example.com",
-                "items": [
-                    { "product_id": product_ids[0], "quantity": 1 },
-                    { "product_id": product_ids[1], "quantity": 1 },
-                    { "product_id": product_ids[2], "quantity": 1 }
-                ]
-            }))
-            .await;
-        Ok::<u16, laravel::Error>(response.status().as_u16())
-    })
+    let statuses = support::contend(
+        "products",
+        product_ids[0],
+        10,
+        task::map(0..10, 10, async |_| {
+            let response = app
+                .post(ORDERS)
+                .json(json!({
+                    "email": "buyer@example.com",
+                    "items": [
+                        { "product_id": product_ids[0], "quantity": 1 },
+                        { "product_id": product_ids[1], "quantity": 1 },
+                        { "product_id": product_ids[2], "quantity": 1 }
+                    ]
+                }))
+                .await;
+            Ok::<u16, laravel::Error>(response.status().as_u16())
+        }),
+    )
     .await?;
 
     // Then: four orders win the whole basket; the rest conflict and hold nothing.

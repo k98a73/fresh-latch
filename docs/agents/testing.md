@@ -8,6 +8,8 @@ Lead with straightforward HTTP feature tests. Test observable behavior with the 
 
 Cover the product invariants directly: no overselling under concurrent holds, all-or-nothing multi-product orders, per-order quantity caps, mock payment success and failure, 15-minute hold expiry and release, and admin API-key protection.
 
+`refresh_database` runs a whole test on one database connection, so concurrent requests in such a test never contend for a row. Write a race test with `#[laravel::test(app = support::race_app)]` and `support::contend` from [`tests/support/mod.rs`](../../tests/support/mod.rs).
+
 ## Test strategy rules
 
 These rules define the test process that **must** be followed whenever you implement or modify test code. A test task is **not** considered complete unless all of the steps below are satisfied.
