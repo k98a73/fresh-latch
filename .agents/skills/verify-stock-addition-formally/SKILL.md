@@ -19,13 +19,14 @@ The script verifies the jar checksum, runs TLC in a scratch directory, and retur
 
 ## Coverage and sync
 
-Last synced to commit `adb3082` (ft/k98-52-expired-hold-release-batch HEAD); the hold-aware limit and the expired-hold batch release (which reuses `release_held_stock`) are covered by the current model. Review the working-tree diff against that commit for these paths and check any change to the locked Laravel for Rust version or PostgreSQL transaction isolation.
+Last synced to commit `e76e21a` (ft/k98-52-expired-hold-release-batch HEAD); the hold-aware limit, the expired-hold batch release, and the payment failure release (both reuse `release_held_stock`) are covered by the current model. Review the working-tree diff against that commit for these paths and check any change to the locked Laravel for Rust version or PostgreSQL transaction isolation.
 
 | Code | Model |
 | --- | --- |
 | `src/routes/catalog.rs`, `routes` | The Stock Addition endpoint dispatches to `product_stock::store`. |
 | `src/http/handlers/product_stock.rs`, `StockAddition` and `store` | Positive validated quantity. `AddStock` represents one transaction that locks the Product row, then runs one conditional SQL increment counting pending holds. `Added` represents one updated row and HTTP 204. `Conflict` represents zero updated rows for an existing Product and HTTP 409. |
-| `src/http/handlers/orders.rs`, `store`; `src/actions/expired_holds.rs`, `release_held_stock` | `Checkout` moves one unit from `stock` to `held`, and `Release` moves it back. |
+| `src/http/handlers/orders.rs`, `store` | `Checkout` moves one unit from `stock` to `held`. |
+| `src/actions/expired_holds.rs`, `release_held_stock`; `src/http/handlers/payments.rs`, `store` (Failure outcome) | `Release` moves held units back to `stock`. Both the expired-hold batch and a failed payment reach it. |
 | `src/models/product.rs`, `Product::stock`; `database/migrations/0001_01_01_000003_create_products_table.rs`, `migrate` | `Stock` is a nonnegative PostgreSQL `integer` with a signed 32-bit maximum. `DatabaseOverflow` represents a rejected SQL statement with no stock change. |
 | `tests/products.rs`, `stock_addition_rejects_overflow`, `stock_addition_counts_held_quantities_toward_the_limit` | Companion HTTP tests for the boundary responses, with and without a hold. |
 
