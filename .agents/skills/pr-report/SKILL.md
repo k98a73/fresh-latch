@@ -69,10 +69,26 @@ Overall risk (低 / 中 / 高):
 Keep the numbers and calculation internal; do not print them in the
 report.
 
-### 4. Generate the HTML
+### 4. Pick the decision points
 
-1. Copy `template.html` and replace every `{{PLACEHOLDER}}`. Leave no
-   placeholder behind.
+List the decisions that the reviewer or merger must make before or after
+merging: trade-offs the PR accepts, gaps that need a follow-up or extra
+verification, and risks the author may not have intended. Use 2-4 `<li>`
+items for `DECISION_POINTS`. Each item states:
+
+- 判断事項: the decision, in one line.
+- 根拠: the evidence from the diff, the risk assessment, or the PR
+  description, referencing relevant files with `<code>`.
+- 推奨: the suggested action (e.g. merge as is, add verification first,
+  split the PR).
+
+Do not restate the risk ratings here. Write 「特になし」 as the only item
+when no decision is needed.
+
+### 5. Generate the HTML
+
+1. Copy `template.html` and replace every `{{PLACEHOLDER}}`, including
+   `{{DECISION_POINTS}}`. Leave no placeholder behind.
 2. Blocks wrapped in `<!-- OPTIONAL -->` are deleted entirely when
    unused.
 3. Verdict chips use `<span class="verdict v-good|v-mid|v-bad">` with
