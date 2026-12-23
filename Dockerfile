@@ -10,7 +10,6 @@ RUN cargo chef prepare --recipe-path recipe.json
 
 FROM chef AS build
 COPY --from=planner /build/recipe.json recipe.json
-# This layer is reused until the dependencies or the Rust image change.
 RUN cargo chef cook --locked --release --bin fresh-latch --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY database/ database/

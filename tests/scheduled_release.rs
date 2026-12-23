@@ -107,7 +107,7 @@ async fn a_failed_release_is_reported_as_a_server_error(app: Application) -> lar
     // When: the scheduler calls the release endpoint.
     let response = app.post(RELEASE).header(KEY_HEADER, KEY).await;
 
-    // Then: the call fails so Cloud Scheduler records the failure, and the order stays pending.
+    // Then: the call fails, and the order stays pending.
     response.assert_status(500);
     app.assert_database_has("orders", json!({ "id": order_id, "status": "pending" }))
         .await;

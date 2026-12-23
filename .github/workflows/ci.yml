@@ -79,7 +79,6 @@ jobs:
             - name: Test
               run: cargo test
 
-    # Runs alongside the Rust job; deploy waits for both.
     image:
         name: Build release image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
