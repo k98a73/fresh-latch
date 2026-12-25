@@ -60,6 +60,8 @@ supabase db query 'CREATE DATABASE fresh_latch_test;'
 | テストを実行する | `cargo test` |
 | データを残したままデータベースを止める | `supabase stop` |
 
+期限切れの仮押さえを解放するコマンド `cargo run -- orders:release-expired-holds` は、1回の実行で最大100件まで解放します。実行時に「More expired orders may remain.」の警告が出なくなるまで、コマンドを繰り返し実行してください。
+
 ## 開発時のチェック
 
 リポジトリをクローンしたら、Rust のチェックに使うツールと Betterleaks 1.10.1 をインストールし、Git フックを有効にします。Git フックは、コミットやプッシュの前にチェックを自動で実行する仕組みです。この設定はクローンごとに一度行います。
