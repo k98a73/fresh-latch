@@ -1,0 +1,19 @@
+{
+  "displayName": "fresh-latch 期限切れHold解放ジョブの失敗",
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "Cloud Scheduler のジョブ実行がエラーで終わった",
+      "conditionMatchedLog": {
+        "filter": "resource.type=\"cloud_scheduler_job\" AND resource.labels.job_id=\"fresh-latch-release-expired-holds\" AND severity>=ERROR"
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "1800s",
+    "notificationRateLimit": {
+      "period": "300s"
+    }
+  },
+  "enabled": true
+}
