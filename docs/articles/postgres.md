@@ -64,3 +64,19 @@ fresh-latch の `products.stock` は `integer`(i32)。レビューで、Release 
 
 - この結果の対象は PostgreSQL 上の単一商品の引当。注文APIの証拠には、記事の固定コミット `16e78b6` で別に実行した `cargo test --locked --test orders concurrent_checkouts_never_oversell_the_stock -- --exact` を添える。PostgreSQL 17.12 の専用DBを使い、1件成功した。
 - 決済、期限切れの在庫戻しは、対応するテスト結果と対象バージョンを別に示す。
+
+## タイムゾーンなしの列は session の TimeZone で意味が変わる
+
+Hold の期限 `orders.expires_at` は `timestamp without time zone` に UTC の値を保存していた。解放クエリは `timestamptz` を返す `statement_timestamp()` と比較していた。
+
+### ハマりポイントと解決
+
+#### session の TimeZone が UTC でないと期限がずれる
+
+症状: `Asia/Tokyo` の session では、作成直後の pending 注文が解放候補になった。`timestamptz` の値を列へ書くときも session の TimeZone で変換されるため、書き込みもずれ、期限切れの注文を支払えた。
+原因: `timestamp` と `timestamptz` の比較や代入では、`timestamp` を session の TimeZone の時刻として扱う。`laravel-rust` は接続時に `SET TIME ZONE 'UTC'` を実行するので、接続後に TimeZone が変わらない限り起きない。
+解決: 列を `timestamptz` に変えた。既存の値は `USING expires_at AT TIME ZONE 'UTC'` で UTC として読み替える。解放クエリは変えず、`(status, expires_at)` の索引も使える。
+
+### 記事化するときの切り口候補
+
+- 「UTC で保存しているから安全」が、接続設定という前提に依存している例。

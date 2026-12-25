@@ -10,4 +10,4 @@ Run each journey on a newly migrated database using [verify-fresh-latch](../SKIL
 - [Order lookup](order-lookup.md) covers looking up an Order by id and checkout email.
 - [Payment](payment.md) covers recording a mock payment outcome and releasing held Stock on failure.
 
-Expired holds have no HTTP route. Operators release them with the `orders:release-expired-holds` console command, which the checkout and payment journeys do not exercise yet.
+Expired holds can be released in two ways: the `orders:release-expired-holds` console command, or `POST /internal/expired-holds/release` with the `X-Scheduler-Key` header (401 without the key, 200 with it). The internal route is not yet a journey file; the checkout and payment journeys do not exercise expiry yet.

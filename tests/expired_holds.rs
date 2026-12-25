@@ -14,6 +14,7 @@ const KEY_HEADER: &str = "X-Admin-API-Key";
 const ADMIN_PRODUCTS: &str = "/admin/products";
 const ORDERS: &str = "/orders";
 const RELEASE: &str = "orders:release-expired-holds";
+const MORE_MAY_REMAIN: &str = "More expired orders may remain.";
 
 fn payment_url(order_id: u64) -> String {
     format!("{ORDERS}/{order_id}/payment")
@@ -208,6 +209,64 @@ async fn one_failed_release_does_not_stop_later_orders_and_the_command_fails(app
     app.assert_database_has("orders", json!({ "id": valid_order, "status": "expired" }))
         .await;
     assert_eq!(Product::find(valid_product_id).await?.unwrap().stock, 3);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_full_batch_warns_that_more_expired_orders_may_remain(app: Application) -> laravel::Result<()> {
+    // Given: 101 expired pending orders, one more than a single run releases.
+    create_expired_orders(101).await?;
+
+    // When: the command runs twice.
+    // Then: the full first batch warns about the rest, and the second run does not.
+    app.command(RELEASE)
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Expired 100 of 100")
+        .assert_error_output_contains(MORE_MAY_REMAIN);
+    app.command(RELEASE)
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Expired 1 of 1")
+        .assert_error_output_missing(MORE_MAY_REMAIN);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_batch_one_short_of_full_does_not_warn(app: Application) -> laravel::Result<()> {
+    // Given: 99 expired pending orders, one fewer than a full batch.
+    create_expired_orders(99).await?;
+
+    // When: the command runs.
+    // Then: it reports every order and gives no warning.
+    app.command(RELEASE)
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Expired 99 of 99")
+        .assert_error_output_missing(MORE_MAY_REMAIN);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_exactly_full_batch_warns_even_when_nothing_remains(app: Application) -> laravel::Result<()> {
+    // Given: exactly 100 expired pending orders, which the command cannot tell apart from more.
+    create_expired_orders(100).await?;
+
+    // When: the command runs twice.
+    // Then: the first run warns, and the second finds nothing and does not.
+    app.command(RELEASE)
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Expired 100 of 100")
+        .assert_error_output_contains(MORE_MAY_REMAIN);
+    app.command(RELEASE)
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Expired 0 of 0")
+        .assert_error_output_missing(MORE_MAY_REMAIN);
 
     Ok(())
 }
@@ -463,6 +522,19 @@ async fn place_order(app: &Application, email: &str, items: &[(u64, i32)]) -> u6
         .json()["id"]
         .as_u64()
         .unwrap()
+}
+
+async fn create_expired_orders(count: usize) -> laravel::Result<()> {
+    for _ in 0..count {
+        create!(Order {
+            email: "buyer@example.com",
+            status: OrderStatus::Pending,
+            expires_at: laravel::now().minus(1.minutes()),
+        })
+        .await?;
+    }
+
+    Ok(())
 }
 
 async fn expire_at(order_id: u64, deadline: Timestamp) -> laravel::Result<()> {

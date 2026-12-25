@@ -16,6 +16,7 @@ pub fn configure_without_refresh() -> ApplicationBuilder {
         ("APP_ENV", "testing"),
         ("APP_DEBUG", "true"),
         ("ADMIN_API_KEY", "catalog-test-key"),
+        ("SCHEDULER_KEY", "scheduler-test-key"),
         ("BCRYPT_ROUNDS", "4"),
         ("BROADCAST_CONNECTION", "discard"),
         ("CACHE_STORE", "memory"),
