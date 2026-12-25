@@ -11,7 +11,7 @@ pub struct ExpiredHoldRelease {
 }
 
 /// Most orders one call releases. Later calls pick up the rest, so one request stays short.
-const RELEASE_BATCH_SIZE: u64 = 100;
+pub const RELEASE_BATCH_SIZE: u64 = 100;
 
 pub async fn release() -> laravel::Result<ExpiredHoldRelease> {
     let candidate_ids = Order::query()
