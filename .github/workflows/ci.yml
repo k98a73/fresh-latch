@@ -14,6 +14,72 @@ concurrency:
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+    changes:
+        name: Detect changes
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            statuses: read
+        outputs:
+            code: ${{ steps.detect.outputs.code }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
+            - name: Detect code changes
+              id: detect
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  EVENT_NAME: ${{ github.event_name }}
+                  PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  # code=false only when every changed file is Markdown outside the code paths.
+                  # Unknown base or any git/API failure keeps code=true.
+                  base=""
+                  case "$EVENT_NAME" in
+                      pull_request)
+                          base="$PR_BASE_SHA"
+                          ;;
+                      push)
+                          # Compare against the newest main commit whose deploy succeeded, not the
+                          # previous push: a skipped docs-only push must not hide undeployed code.
+                          for sha in $(git rev-list --first-parent --max-count=50 "$GITHUB_SHA"); do
+                              found=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$sha/statuses" \
+                                  --jq '.[] | select(.context == "production/deployed" and .state == "success") | .id' \
+                                  2>/dev/null | head -n 1) || found=""
+                              if [[ -n "$found" ]]; then
+                                  base="$sha"
+                                  break
+                              fi
+                          done
+                          ;;
+                  esac
+
+                  code=true
+                  if [[ "$EVENT_NAME" != workflow_dispatch && -n "$base" ]] \
+                      && files=$(git diff --name-only --no-renames "$base" "$GITHUB_SHA") \
+                      && [[ -n "$files" ]]; then
+                      code=false
+                      while IFS= read -r file; do
+                          case "$file" in
+                              src/*|tests/*|database/*|supabase/*|storage/*|.github/*|.cargo/*)
+                                  code=true
+                                  break
+                                  ;;
+                          esac
+                          if [[ "$file" != *.md ]]; then
+                              code=true
+                              break
+                          fi
+                      done <<< "$files"
+                  fi
+
+                  echo "Deploy base: ${base:-unknown}"
+                  echo "Code changes: $code"
+                  echo "code=$code" >> "$GITHUB_OUTPUT"
+
     secrets:
         name: Betterleaks
         if: github.event_name == 'pull_request'
@@ -38,6 +104,8 @@ jobs:
 
     rust:
         name: Rust
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
         runs-on: ubuntu-latest
         timeout-minutes: 30
         services:
@@ -81,14 +149,15 @@ jobs:
 
     deploy:
         name: Deploy to Cloud Run
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        needs: rust
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true' && needs.rust.result == 'success'
+        needs: [changes, rust]
         runs-on: ubuntu-latest
         environment: production
         timeout-minutes: 45
         permissions:
             contents: read
             id-token: write
+            statuses: write
         concurrency:
             group: cloud-run-production
             cancel-in-progress: false
@@ -130,10 +199,12 @@ jobs:
             - uses: google-github-actions/setup-gcloud@v3
 
             - name: Deploy and check health
+              id: deploy
               run: |
                   main=$(git ls-remote origin refs/heads/main)
                   if [[ "${main%%$'\t'*}" != "$GITHUB_SHA" ]]; then
                       echo 'Skipping deploy because main has moved.'
+                      echo 'skipped=true' >> "$GITHUB_OUTPUT"
                       exit 0
                   fi
 
@@ -191,3 +262,13 @@ jobs:
                       --uri="https://run.googleapis.com/v2/projects/$GCP_PROJECT_ID/locations/$GCP_REGION/jobs/$CLOUD_RUN_RELEASE_JOB:run" \
                       --oauth-service-account-email="$scheduler" \
                       --quiet
+
+            - name: Record production deployment
+              # Marks this commit as the deploy base for later Detect changes runs.
+              if: steps.deploy.outputs.skipped != 'true'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+                      -f state=success -f context=production/deployed \
+                      -f description='Deployed to Cloud Run' --silent

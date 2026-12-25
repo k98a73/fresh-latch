@@ -20,6 +20,8 @@ Useful commands:
 
 The CI/CD target is GitHub Actions running the test suite and deploying automatically to Cloud Run. Cloud Scheduler and Cloud Run Jobs run the periodic expired-hold release batch. When changing CI or deployment, move the workflow toward that target rather than treating the starter workflow as the product design.
 
+The `changes` job in `.github/workflows/ci.yml` skips the Rust jobs and Deploy when every changed file is Markdown outside `src/`, `tests/`, `database/`, `supabase/`, `storage/`, `.github/`, and `.cargo/`. Betterleaks still runs on pull requests. Deploy compares against the newest main commit that has a successful `production/deployed` commit status, which the deploy job writes only after a real deploy, so a skipped docs-only push never leaves code undeployed. Unknown bases or API failures run everything.
+
 Keep the applicable local gates green before handing work back:
 
 ```sh
