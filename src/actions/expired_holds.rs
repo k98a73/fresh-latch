@@ -10,12 +10,16 @@ pub struct ExpiredHoldRelease {
     pub expired: usize,
 }
 
+/// Most orders one call releases. Later calls pick up the rest, so one request stays short.
+const RELEASE_BATCH_SIZE: u64 = 100;
+
 pub async fn release() -> laravel::Result<ExpiredHoldRelease> {
     let candidate_ids = Order::query()
         .filter(Order::status.eq(OrderStatus::Pending))
         // A stable function lets the index bound expires_at; clock_timestamp() is volatile...
         .filter(db::raw!("expires_at <= statement_timestamp()"))
         .order_by(Order::id)
+        .limit(RELEASE_BATCH_SIZE)
         .pluck(Order::id)
         .await?;
 

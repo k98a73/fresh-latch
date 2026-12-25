@@ -133,7 +133,43 @@ async fn a_trailing_newline_in_the_configured_key_is_ignored(app: Application) {
         .assert_exact_json(json!({ "candidates": 0, "expired": 0 }));
 }
 
+#[laravel::test]
+async fn one_call_releases_at_most_one_batch(app: Application) -> laravel::Result<()> {
+    // Given: 101 pending orders, each holding 1 unit, whose deadline has passed.
+    let product_id = stocked_product(&app, 101).await;
+    for _ in 0..101 {
+        place_order(&app, product_id, 1).await;
+    }
+    db::query!("UPDATE orders SET expires_at = NOW() - INTERVAL '1 minute'")
+        .statement()
+        .await?;
+
+    // When: the scheduler calls the release endpoint twice.
+    // Then: the first call releases 100 orders, and the second releases the last one.
+    app.post(RELEASE)
+        .header(KEY_HEADER, KEY)
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({ "candidates": 100, "expired": 100 }));
+    app.post(RELEASE)
+        .header(KEY_HEADER, KEY)
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({ "candidates": 1, "expired": 1 }));
+    app.assert_database_has("products", json!({ "id": product_id, "stock": 101 }))
+        .await;
+
+    Ok(())
+}
+
 async fn held_order(app: &Application) -> (u64, u64) {
+    let product_id = stocked_product(app, 5).await;
+    let order_id = place_order(app, product_id, 2).await;
+
+    (product_id, order_id)
+}
+
+async fn stocked_product(app: &Application, stock: u64) -> u64 {
     let product_id = app
         .post("/admin/products")
         .header("X-Admin-API-Key", "catalog-test-key")
@@ -145,19 +181,21 @@ async fn held_order(app: &Application) -> (u64, u64) {
         .unwrap();
     app.post(format!("/admin/products/{product_id}/stock"))
         .header("X-Admin-API-Key", "catalog-test-key")
-        .json(json!({ "quantity": 5 }))
+        .json(json!({ "quantity": stock }))
         .await
         .assert_status(204);
-    let order_id = app
-        .post("/orders")
-        .json(json!({ "email": "buyer@example.com", "items": [{ "product_id": product_id, "quantity": 2 }] }))
+
+    product_id
+}
+
+async fn place_order(app: &Application, product_id: u64, quantity: u64) -> u64 {
+    app.post("/orders")
+        .json(json!({ "email": "buyer@example.com", "items": [{ "product_id": product_id, "quantity": quantity }] }))
         .await
         .assert_status(201)
         .json()["id"]
         .as_u64()
-        .unwrap();
-
-    (product_id, order_id)
+        .unwrap()
 }
 
 async fn expire(order_id: u64) -> laravel::Result<()> {
