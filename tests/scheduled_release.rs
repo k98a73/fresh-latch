@@ -55,7 +55,13 @@ async fn release_requires_the_scheduler_key(app: Application) -> laravel::Result
 
     // When: the endpoint is called without a key, with an empty or wrong key, or with the admin key.
     // Then: every call is rejected.
-    for header in [None, Some(""), Some("scheduler-test-bad"), Some("catalog-test-key")] {
+    for header in [
+        None,
+        Some(""),
+        Some("scheduler-test"),
+        Some("scheduler-test-bad"),
+        Some("catalog-test-key"),
+    ] {
         let request = app.post(RELEASE);
         let response = match header {
             Some(key) => request.header(KEY_HEADER, key).await,
@@ -115,6 +121,18 @@ async fn a_failed_release_is_reported_as_a_server_error(app: Application) -> lar
     Ok(())
 }
 
+#[laravel::test(app = app_with_trailing_newline_key)]
+async fn a_trailing_newline_in_the_configured_key_is_ignored(app: Application) {
+    // Given: the configured key ends with a newline, as a secret saved with echo does.
+    // When: the scheduler sends the key without the newline.
+    // Then: the call is accepted.
+    app.post(RELEASE)
+        .header(KEY_HEADER, KEY)
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({ "candidates": 0, "expired": 0 }));
+}
+
 async fn held_order(app: &Application) -> (u64, u64) {
     let product_id = app
         .post("/admin/products")
@@ -158,4 +176,10 @@ fn app_with_empty_key() -> Application {
 
 fn app_with_blank_key() -> Application {
     app::testing::configure().with_env("SCHEDULER_KEY", "   ").create()
+}
+
+fn app_with_trailing_newline_key() -> Application {
+    app::testing::configure()
+        .with_env("SCHEDULER_KEY", format!("{KEY}\n"))
+        .create()
 }

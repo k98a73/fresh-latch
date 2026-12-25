@@ -1,5 +1,6 @@
 use laravel::config::Section;
 use laravel::http::{Next, Request, Response, middleware};
+use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::config::services::{Admin, Scheduler};
@@ -27,9 +28,20 @@ pub async fn require_scheduler_key(
 }
 
 fn key_matches(expected: &Option<String>, provided: Option<&str>) -> bool {
-    matches!(
-        (expected, provided),
-        (Some(expected), Some(provided))
-            if !expected.trim().is_empty() && bool::from(expected.as_bytes().ct_eq(provided.as_bytes()))
+    let (Some(expected), Some(provided)) = (expected, provided) else {
+        return false;
+    };
+
+    // A trailing newline in a secret would otherwise make the key unmatchable.
+    let expected = expected.trim();
+    if expected.is_empty() {
+        return false;
+    }
+
+    // Compare fixed-length digests so the comparison does not reveal the key's length.
+    bool::from(
+        Sha256::digest(expected)
+            .as_slice()
+            .ct_eq(Sha256::digest(provided).as_slice()),
     )
 }
