@@ -285,10 +285,8 @@ jobs:
                       --set-secrets='APP_KEY=fresh-latch-app-key:latest,DATABASE_URL=fresh-latch-database-url:latest,ADMIN_API_KEY=fresh-latch-admin-api-key:latest,SCHEDULER_KEY=fresh-latch-scheduler-key:latest' \
                       --quiet
 
-                  url=$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
-                      --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --format='value(status.url)')
                   status=$(curl --silent --show-error --fail --retry 8 --retry-all-errors \
-                      --retry-max-time 120 --max-time 15 --output /dev/null --write-out '%{http_code}' "$url/up")
+                      --retry-max-time 120 --max-time 15 --output /dev/null --write-out '%{http_code}' "$APP_URL/up")
                   printf 'Cloud Run /up returned HTTP %s\n' "$status"
                   [[ "$status" == 200 ]]
 
@@ -305,7 +303,7 @@ jobs:
                   gcloud scheduler jobs "${change[@]}" \
                       --project="$GCP_PROJECT_ID" --location="$GCP_REGION" \
                       --schedule='* * * * *' --http-method=POST \
-                      --uri="$url/internal/expired-holds/release" \
+                      --uri="$APP_URL/internal/expired-holds/release" \
                       --quiet >/dev/null
 
             - name: Record production deployment
