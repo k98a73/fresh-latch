@@ -41,6 +41,7 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           $ref: '#/components/responses/InvalidInput'
+          description: Request validation failed, including when the same product_id appears in more than one item
   /orders/{order_id}:
     get:
       summary: Look up an order by id and email

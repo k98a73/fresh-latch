@@ -2,7 +2,7 @@
 
 ## Stack and commands
 
-Target stack: Rust 2024, `laravel-rust` 0.2, PostgreSQL, Cloud Run, Cloud Run Jobs, Cloud Scheduler, k6, and OpenAPI. Use Supabase PostgreSQL (Tokyo region) as a normal PostgreSQL database.
+Target stack: Rust 2024, `laravel-rust` 0.2, PostgreSQL, Cloud Run, Cloud Run Jobs (migrations), Cloud Scheduler, k6, and OpenAPI. Use Supabase PostgreSQL (Tokyo region) as a normal PostgreSQL database.
 
 Useful commands:
 
@@ -18,7 +18,7 @@ Useful commands:
 
 ## Quality gates and CI/CD
 
-The CI/CD target is GitHub Actions running the test suite and deploying automatically to Cloud Run. Cloud Scheduler and Cloud Run Jobs run the periodic expired-hold release batch. When changing CI or deployment, move the workflow toward that target rather than treating the starter workflow as the product design.
+The CI/CD target is GitHub Actions running the test suite and deploying automatically to Cloud Run. Cloud Scheduler calls `POST /internal/expired-holds/release` on the service every minute, authenticated by `SCHEDULER_KEY`; a Cloud Run Job is not used because its one-minute billing minimum exceeds the free tier. When changing CI or deployment, move the workflow toward that target rather than treating the starter workflow as the product design.
 
 Keep the applicable local gates green before handing work back:
 
