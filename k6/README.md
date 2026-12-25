@@ -49,7 +49,7 @@ curl -sS "$BASE_URL/admin/products" -H "X-Admin-API-Key: $ADMIN_API_KEY"
 
 ### 2-1. 単一商品の在庫競合
 
-同じ商品に多数の購入者が数量 1 で注文する。在庫を超えた分は 409 になることを確認する。
+同じ商品に多数の購入者が数量 1 で注文する。在庫を超えた分は 409 になることを確認する。在庫が尽きた後も注文は送り続け、409 は `orders_insufficient_stock` に集計される。
 
 ```sh
 SCENARIO=single PRODUCT_IDS=<product_id> STAGE_VUS=200 RAMP=30s HOLD=1m \
@@ -58,7 +58,9 @@ SCENARIO=single PRODUCT_IDS=<product_id> STAGE_VUS=200 RAMP=30s HOLD=1m \
 
 ### 2-2. 複数商品の一部不足（ロールバック）
 
-2 商品を 1 注文にまとめる。後ろの商品が不足すると注文全体が 409 になり、先頭の商品の在庫が減らないことを確認する。後ろの商品の在庫を事前に 0 にしておく。
+2 商品を 1 注文にまとめる。不足している商品が 1 つでもあると注文全体が 409 になり、もう一方の商品の在庫が減らないことを確認する。
+
+サーバーは商品を **ID の昇順** に引き当てる。在庫 0 の商品は、在庫のある商品より **ID を大きくする**。逆にすると、在庫のある商品を先に引き当ててから 409 になり、ロールバックを通らずに合格してしまう。
 
 ```sh
 SCENARIO=multi PRODUCT_IDS=<product_a>,<product_b> STAGE_VUS=20 RAMP=10s HOLD=30s \
@@ -76,10 +78,13 @@ SCENARIO=multi PRODUCT_IDS=<product_a>,<product_b> STAGE_VUS=20 RAMP=10s HOLD=30
 
 2. 在庫が減ったままであることを `GET /products` で確認する。
 3. 15 分以上待つ（本番は Cloud Scheduler が毎分 `POST /internal/expired-holds/release` を呼ぶ）。
-4. 期限切れの Release を手動で呼ぶ（本番の定期実行で済んでいれば不要）。
+4. 期限切れの Release を手動で呼ぶ（本番の定期実行で済んでいれば不要）。1 回の呼び出しで処理するのは最大 100 件のため、`expired` が 0 になるまで繰り返す。
 
    ```sh
-   curl -sS -X POST "$BASE_URL/internal/expired-holds/release" -H "X-Scheduler-Key: $SCHEDULER_KEY"
+   until curl -sS -X POST "$BASE_URL/internal/expired-holds/release" \
+     -H "X-Scheduler-Key: $SCHEDULER_KEY" | tee /dev/stderr | grep -q '"expired":0'; do
+     sleep 2
+   done
    ```
 
 5. 在庫が戻ったことを確認し、`SCENARIO=single` で再び注文して再引当できることを確認する。
@@ -87,6 +92,14 @@ SCENARIO=multi PRODUCT_IDS=<product_a>,<product_b> STAGE_VUS=20 RAMP=10s HOLD=30
 ### 2-4. 段階的な負荷（同時 1,000 → 2,500 → 5,000 購入者）
 
 段階ごとに別の実行として行う。前段階の結果を見てから次へ進む。
+
+段階の前に、在庫が注文の合計数量を十分に上回るよう補充する。在庫が尽きると以降は 409 だけが増え、注文作成と決済の性能を測れなくなる。補充した数量は `verify-invariant.sql` の `injected` に加算する。
+
+結果ファイルの出力先を作る。
+
+```sh
+mkdir -p k6/results
+```
 
 ```sh
 SCENARIO=mixed PRODUCT_IDS=<product_ids> STAGE_VUS=1000 RAMP=2m HOLD=5m PAYMENT_FAILURE_RATE=0.1 ABANDON_RATE=0.1 \
@@ -131,11 +144,12 @@ SQL は `REPEATABLE READ` の読み取り専用トランザクションで実行
 | create_order / payment の p(95) |  |
 | orders_created / orders_insufficient_stock / orders_abandoned |  |
 | payments_success / payments_failure |  |
-| unexpected_errors（5xx・タイムアウト別） |  |
+| unexpected_errors（想定外の割合） |  |
+| http_5xx_errors / http_timeouts |  |
 | DB 接続数の最大値 |  |
 | SQL 検証値（商品ごとの balanced と stock_non_negative） |  |
 
-409（在庫不足）は想定内として別に数える。5xx とタイムアウトは不具合の候補として別に報告する。
+409（在庫不足）は想定内として別に数える。5xx（`http_5xx_errors`）とタイムアウト（`http_timeouts`）は不具合の候補として別に報告する。
 
 ## 補足
 

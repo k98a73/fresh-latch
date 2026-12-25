@@ -57,6 +57,8 @@ const paymentsSucceeded = new Counter('payments_success');
 const paymentsFailed = new Counter('payments_failure');
 const unexpectedErrors = new Rate('unexpected_errors');
 const unexpectedErrorCount = new Counter('unexpected_error_count');
+const serverErrors = new Counter('http_5xx_errors');
+const timeouts = new Counter('http_timeouts');
 
 export const options = {
   scenarios: {
@@ -80,16 +82,23 @@ export const options = {
 };
 
 // 想定内のステータスか判定し、想定外なら unexpected_errors に記録する。
+// タイムアウト（status 0）と 5xx は別のカウンタにも集計する。
 function expect(res, expectedStatuses) {
   const ok = expectedStatuses.includes(res.status);
   unexpectedErrors.add(!ok);
   if (!ok) {
     unexpectedErrorCount.add(1);
+    if (res.status === 0) {
+      timeouts.add(1);
+    } else if (res.status >= 500) {
+      serverErrors.add(1);
+    }
   }
   return ok;
 }
 
-function listSellableProducts() {
+// 販売中の商品を取得する。在庫が 0 の商品も含める（売り切れ後の 409 を測定するため）。
+function listProducts() {
   const res = http.get(`${BASE_URL}/products`, {
     headers: JSON_HEADERS,
     tags: { name: 'list_products' },
@@ -98,37 +107,32 @@ function listSellableProducts() {
   if (!expect(res, [200])) {
     return [];
   }
-  const products = res.json();
-  return products.filter(
-    (p) => p.available_quantity > 0 && (PRODUCT_IDS.length === 0 || PRODUCT_IDS.includes(p.id)),
-  );
+  return res.json().filter((p) => PRODUCT_IDS.length === 0 || PRODUCT_IDS.includes(p.id));
 }
 
 function randomInt(min, max) {
   return min + Math.floor(Math.random() * (max - min + 1));
 }
 
-// 注文明細を組み立てる。商品が足りない場合は空配列を返す（mixed のみ）。
+// 注文明細を組み立てる。在庫が足りない注文も送り、409 として集計する。
 function buildItems(products) {
   if (SCENARIO === 'single') {
     const target = products.find((p) => p.id === PRODUCT_IDS[0]);
     return target ? [{ product_id: target.id, quantity: 1 }] : [];
   }
   if (SCENARIO === 'multi') {
-    // 全商品を1注文にまとめる。どれか1つでも不足なら 409 が返ることを期待する。
+    // 全商品を1注文にまとめる。どれか1つでも不足なら注文全体が 409 になる。
     return PRODUCT_IDS.map((id) => ({ product_id: id, quantity: 1 }));
   }
   if (products.length === 0) {
     return [];
   }
   const target = products[randomInt(0, products.length - 1)];
-  const maxQuantity = Math.min(target.per_order_limit, target.available_quantity);
-  return [{ product_id: target.id, quantity: randomInt(1, maxQuantity) }];
+  return [{ product_id: target.id, quantity: randomInt(1, target.per_order_limit) }];
 }
 
 export default function () {
-  // multi は商品在庫が 0 でも注文を試みる（所有外の在庫不足を 409 として観測するため）。
-  const products = SCENARIO === 'multi' ? [] : listSellableProducts();
+  const products = SCENARIO === 'multi' ? [] : listProducts();
   if (SCENARIO !== 'multi' && products.length === 0) {
     sleep(1);
     return;
@@ -154,6 +158,7 @@ export default function () {
     return;
   }
   if (!expect(order, [201])) {
+    sleep(1);
     return;
   }
   ordersCreated.add(1);
@@ -174,6 +179,7 @@ export default function () {
     responseCallback: expectStatuses(200),
   });
   if (!expect(payment, [200])) {
+    sleep(1);
     return;
   }
   if (outcome === 'success') {
