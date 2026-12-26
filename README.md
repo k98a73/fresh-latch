@@ -3,6 +3,20 @@
 
 Claude Code で設計・実装・検証を進めるときは、リポジトリに同梱した [pstack の使い方](.agents/pstack/README.md) を参照してください。
 
+## システム構成図
+
+本番環境の実行時構成と、GitHub Actions から Google Cloud へのデプロイ（CI/CD）の流れを図にまとめています。編集元は draw.io 形式の [docs/architecture/fresh-latch.drawio](docs/architecture/fresh-latch.drawio) です（[app.diagrams.net](https://app.diagrams.net/) で開けます）。
+
+### 実行時の構成
+
+![fresh-latch の実行時の構成図。Cloud Run サービス、Cloud Run ジョブ、Secret Manager、Cloud Scheduler、Cloud Monitoring、Supabase PostgreSQL の関係を示す](docs/architecture/fresh-latch-runtime.png)
+
+### CI/CD の流れ
+
+![fresh-latch の CI/CD の流れの図。開発者が GitHub に push し、GitHub Actions の changes、rust、image、deploy ジョブが順に動き、Google Cloud にデプロイする様子を示す](docs/architecture/fresh-latch-cicd.png)
+
+図中の Rust ロゴは Rust Foundation のもので、Creative Commons Attribution（CC BY）ライセンスで提供されています。ロゴは無変更で使用しています。
+
 ## ローカルでデータベースを使う
 
 fresh-latch は、商品や在庫のデータを PostgreSQL に保存します。開発中は Supabase CLI（コマンドで Supabase を操作するツール）で、自分のPCに PostgreSQL を起動します。この方法は「ネイティブ実行」と呼ばれ、Docker なしで使えます。開発用とテスト用のデータベースは、同じ PostgreSQL の中で分けて使います。
