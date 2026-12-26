@@ -200,11 +200,11 @@ private def sI64 (v : BitVec 128) : LocalSlot := .immediate (some (.scalar ⟨.i
 private def sBool (v : Bool) : LocalSlot := .immediate (some (.bool v))
 
 /-- The `i64` encoding of the decoded sum `a + b`. -/
-private abbrev wAB (a b : BitVec 128) : BitVec 128 :=
+@[reducible] private noncomputable def wAB (a b : BitVec 128) : BitVec 128 :=
   truncateBits .i64 (bvOfInt 128 (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩))
 
 /-- The `i64` encoding of the decoded sum `a + b + c`. -/
-private abbrev wABC (a b c : BitVec 128) : BitVec 128 :=
+@[reducible] private noncomputable def wABC (a b c : BitVec 128) : BitVec 128 :=
   truncateBits .i64 (bvOfInt 128
     (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩))
 
@@ -250,6 +250,22 @@ private theorem const_dec :
     (show (BitVec.ofNat 128 2147483647).toNat < intWidthHalfModulus .i64 by decide)]
   decide
 
+/-- An assignment that succeeds at the statement level: the destination is a plain local, the
+rvalue evaluates to `val`, and the write succeeds. -/
+private theorem evalStatement_assign_ok (body : Body) (frame : FrameState) (mem : MemoryState)
+    (cm : CallerMemory) (dst : Place) (rv : Rvalue) (dstTy : MirTy) (val : Val)
+    (ls1 ls2 : List LocalSlot) (mem1 mem2 : MemoryState)
+    (hDst : dst.projection = []) (hTy : getElem? body.locals dst.localId = some dstTy)
+    (hR : evalRvalue body.locals frame.locals mem dstTy rv = .ok (val, ls1, mem1))
+    (hW : writePlace ls1 mem1 dst.localId dstTy val = .ok (ls2, mem2)) :
+    evalStatement body frame mem cm (.assign dst rv) =
+      .step { frames := [{ frame with stmtIdx := frame.stmtIdx + 1, locals := ls2 }],
+              callerMem := cm, mem := mem2 } := by
+  have hE : (!dst.projection.isEmpty) = false := by rw [hDst]; rfl
+  unfold evalStatement
+  dsimp only
+  rw [hE, if_neg (show ¬ ((false : Bool) = true) by decide), hTy, hR, hW]
+
 /-! ## Statement steps (each its own declaration, so heartbeats are per step) -/
 
 /-- Statement 4: `_7 = copy _1`. -/
@@ -285,18 +301,11 @@ private theorem st5 (a b c x : BitVec 128)
     rw [hX]
   have hW := write_int .i64 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sNil, sDead, sDead, sDead, sDead]
     6 x hXt none [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sNil, sDead, sDead, sDead, sDead] rfl rfl
-  change (match evalRvalue Captured.body_0.locals
-      [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sI32 a, sDead, sDead, sDead, sDead] entryMemory
-      (.int .i64 true) (.cast .intToInt (.move ⟨7, []⟩) (.int .i64 true)) with
-    | .error k => StepResult.fault k
-    | .ok (val, l1, m1) => match writePlace l1 m1 6 (.int .i64 true) val with
-      | .error k => StepResult.fault k
-      | .ok (ls, m) => StepResult.step
-          ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 5 + 1, locals := ls }],
-             callerMem := ⟨[]⟩, mem := m } : State)) = _
-  rw [hR]
-  dsimp only
-  rw [hW]
+  have hE := evalStatement_assign_ok Captured.body_0 { defId := 0, blockIdx := 0, stmtIdx := 5, locals := [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sI32 a, sDead, sDead, sDead, sDead] } entryMemory ⟨[]⟩
+    ⟨6, []⟩ (.cast .intToInt (.move ⟨7, []⟩) (.int .i64 true)) (.int .i64 true) (.scalar ⟨.i64, true, x⟩) [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sNil, sDead, sDead, sDead, sDead] [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sNil, sDead, sDead, sDead, sDead] entryMemory entryMemory rfl rfl hR hW
+  change attachCallers [] (evalStatement Captured.body_0 { defId := 0, blockIdx := 0, stmtIdx := 5, locals := [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sI32 a, sDead, sDead, sDead, sDead] } entryMemory ⟨[]⟩
+    (.assign ⟨6, []⟩ (.cast .intToInt (.move ⟨7, []⟩) (.int .i64 true)))) = _
+  rw [hE]
   rfl
 
 /-- Statement 9: `_9 = copy _2`. -/
@@ -332,18 +341,11 @@ private theorem st10 (a b c x y : BitVec 128)
     rw [hY]
   have hW := write_int .i64 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sNil, sDead, sDead]
     8 y hYt none [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sI64 y, sNil, sDead, sDead] rfl rfl
-  change (match evalRvalue Captured.body_0.locals
-      [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sI32 b, sDead, sDead] entryMemory
-      (.int .i64 true) (.cast .intToInt (.move ⟨9, []⟩) (.int .i64 true)) with
-    | .error k => StepResult.fault k
-    | .ok (val, l1, m1) => match writePlace l1 m1 8 (.int .i64 true) val with
-      | .error k => StepResult.fault k
-      | .ok (ls, m) => StepResult.step
-          ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 11, locals := ls }],
-             callerMem := ⟨[]⟩, mem := m } : State)) = _
-  rw [hR]
-  dsimp only
-  rw [hW]
+  have hE := evalStatement_assign_ok Captured.body_0 { defId := 0, blockIdx := 0, stmtIdx := 10, locals := [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sI32 b, sDead, sDead] } entryMemory ⟨[]⟩
+    ⟨8, []⟩ (.cast .intToInt (.move ⟨9, []⟩) (.int .i64 true)) (.int .i64 true) (.scalar ⟨.i64, true, y⟩) [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sNil, sDead, sDead] [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sI64 y, sNil, sDead, sDead] entryMemory entryMemory rfl rfl hR hW
+  change attachCallers [] (evalStatement Captured.body_0 { defId := 0, blockIdx := 0, stmtIdx := 10, locals := [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sI32 b, sDead, sDead] } entryMemory ⟨[]⟩
+    (.assign ⟨8, []⟩ (.cast .intToInt (.move ⟨9, []⟩) (.int .i64 true)))) = _
+  rw [hE]
   rfl
 
 /-- Statement 12: `_5 = Add(move _6, move _8)` on `i64`. -/
@@ -367,18 +369,11 @@ private theorem st12 (a b c x y : BitVec 128)
   have hW := write_int .i64 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sDead, sNil, sDead, sDead, sDead]
     5 (wAB a b) (truncateBits_idem .i64 _) none
     [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sNil, sDead, sNil, sDead, sDead, sDead] rfl rfl
-  change (match evalRvalue Captured.body_0.locals
-      [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sI64 y, sDead, sDead, sDead] entryMemory
-      (.int .i64 true) (.binaryOp .add (.move ⟨6, []⟩) (.move ⟨8, []⟩)) with
-    | .error k => StepResult.fault k
-    | .ok (val, l1, m1) => match writePlace l1 m1 5 (.int .i64 true) val with
-      | .error k => StepResult.fault k
-      | .ok (ls, m) => StepResult.step
-          ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 13, locals := ls }],
-             callerMem := ⟨[]⟩, mem := m } : State)) = _
-  rw [hR]
-  dsimp only
-  rw [hW]
+  have hE := evalStatement_assign_ok Captured.body_0 { defId := 0, blockIdx := 0, stmtIdx := 12, locals := [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sI64 y, sDead, sDead, sDead] } entryMemory ⟨[]⟩
+    ⟨5, []⟩ (.binaryOp .add (.move ⟨6, []⟩) (.move ⟨8, []⟩)) (.int .i64 true) (.scalar ⟨.i64, true, wAB a b⟩) [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sDead, sNil, sDead, sDead, sDead] [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sNil, sDead, sNil, sDead, sDead, sDead] entryMemory entryMemory rfl rfl hR hW
+  change attachCallers [] (evalStatement Captured.body_0 { defId := 0, blockIdx := 0, stmtIdx := 12, locals := [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sI64 y, sDead, sDead, sDead] } entryMemory ⟨[]⟩
+    (.assign ⟨5, []⟩ (.binaryOp .add (.move ⟨6, []⟩) (.move ⟨8, []⟩)))) = _
+  rw [hE]
   rfl
 
 /-- Statement 17: `_11 = copy _3`. -/
@@ -416,18 +411,11 @@ private theorem st18 (a b c z : BitVec 128)
   have hW := write_int .i64 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sNil]
     10 z hZt none
     [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sI64 z, sNil] rfl rfl
-  change (match evalRvalue Captured.body_0.locals
-      [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sI32 c] entryMemory
-      (.int .i64 true) (.cast .intToInt (.move ⟨11, []⟩) (.int .i64 true)) with
-    | .error k => StepResult.fault k
-    | .ok (val, l1, m1) => match writePlace l1 m1 10 (.int .i64 true) val with
-      | .error k => StepResult.fault k
-      | .ok (ls, m) => StepResult.step
-          ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 19, locals := ls }],
-             callerMem := ⟨[]⟩, mem := m } : State)) = _
-  rw [hR]
-  dsimp only
-  rw [hW]
+  have hE := evalStatement_assign_ok Captured.body_0 { defId := 0, blockIdx := 0, stmtIdx := 18, locals := [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sI32 c] } entryMemory ⟨[]⟩
+    ⟨10, []⟩ (.cast .intToInt (.move ⟨11, []⟩) (.int .i64 true)) (.int .i64 true) (.scalar ⟨.i64, true, z⟩) [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sNil] [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sI64 z, sNil] entryMemory entryMemory rfl rfl hR hW
+  change attachCallers [] (evalStatement Captured.body_0 { defId := 0, blockIdx := 0, stmtIdx := 18, locals := [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sI32 c] } entryMemory ⟨[]⟩
+    (.assign ⟨10, []⟩ (.cast .intToInt (.move ⟨11, []⟩) (.int .i64 true)))) = _
+  rw [hE]
   rfl
 
 /-- Statement 20: `_4 = Add(move _5, move _10)` on `i64`, with the decoded total. -/
@@ -451,18 +439,11 @@ private theorem st20 (a b c z : BitVec 128)
   have hW := write_int .i64 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sDead, sDead, sDead, sDead, sNil, sDead]
     4 (wABC a b c) (truncateBits_idem .i64 _) none
     [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sNil, sDead, sDead, sDead, sDead, sNil, sDead] rfl rfl
-  change (match evalRvalue Captured.body_0.locals
-      [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sI64 z, sDead] entryMemory
-      (.int .i64 true) (.binaryOp .add (.move ⟨5, []⟩) (.move ⟨10, []⟩)) with
-    | .error k => StepResult.fault k
-    | .ok (val, l1, m1) => match writePlace l1 m1 4 (.int .i64 true) val with
-      | .error k => StepResult.fault k
-      | .ok (ls, m) => StepResult.step
-          ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 21, locals := ls }],
-             callerMem := ⟨[]⟩, mem := m } : State)) = _
-  rw [hR]
-  dsimp only
-  rw [hW]
+  have hE := evalStatement_assign_ok Captured.body_0 { defId := 0, blockIdx := 0, stmtIdx := 20, locals := [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sI64 z, sDead] } entryMemory ⟨[]⟩
+    ⟨4, []⟩ (.binaryOp .add (.move ⟨5, []⟩) (.move ⟨10, []⟩)) (.int .i64 true) (.scalar ⟨.i64, true, wABC a b c⟩) [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sDead, sDead, sDead, sDead, sNil, sDead] [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sNil, sDead, sDead, sDead, sDead, sNil, sDead] entryMemory entryMemory rfl rfl hR hW
+  change attachCallers [] (evalStatement Captured.body_0 { defId := 0, blockIdx := 0, stmtIdx := 20, locals := [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sI64 z, sDead] } entryMemory ⟨[]⟩
+    (.assign ⟨4, []⟩ (.binaryOp .add (.move ⟨5, []⟩) (.move ⟨10, []⟩)))) = _
+  rw [hE]
   rfl
 
 /-- Statement 23: `_0 = Le(move _4, const 2147483647)`. -/
@@ -496,20 +477,11 @@ private theorem st23 (a b c : BitVec 128)
     [sBool (decide (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ +
       decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647)), sI32 a, sI32 b, sI32 c, sNil, sDead, sDead, sDead,
       sDead, sDead, sDead, sDead] none rfl rfl
-  change (match evalRvalue Captured.body_0.locals
-      [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sDead, sDead, sDead, sDead, sDead, sDead, sDead] entryMemory
-      .bool
-      (.binaryOp .le (.move ⟨4, []⟩)
-        (.constant (ConstOperand.mk (.int .i64 true) (ConstLit.scalar (BitVec.ofNat 128 2147483647))))) with
-    | .error k => StepResult.fault k
-    | .ok (val, l1, m1) => match writePlace l1 m1 0 .bool val with
-      | .error k => StepResult.fault k
-      | .ok (ls, m) => StepResult.step
-          ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 24, locals := ls }],
-             callerMem := ⟨[]⟩, mem := m } : State)) = _
-  rw [hR]
-  dsimp only
-  rw [hW]
+  have hE := evalStatement_assign_ok Captured.body_0 { defId := 0, blockIdx := 0, stmtIdx := 23, locals := [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sDead, sDead, sDead, sDead, sDead, sDead, sDead] } entryMemory ⟨[]⟩
+    ⟨0, []⟩ (.binaryOp .le (.move ⟨4, []⟩) (.constant (ConstOperand.mk (.int .i64 true) (ConstLit.scalar (BitVec.ofNat 128 2147483647))))) .bool (.bool (decide (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647))) [sNil, sI32 a, sI32 b, sI32 c, sNil, sDead, sDead, sDead, sDead, sDead, sDead, sDead] [sBool (decide (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647)), sI32 a, sI32 b, sI32 c, sNil, sDead, sDead, sDead, sDead, sDead, sDead, sDead] entryMemory entryMemory rfl rfl hR hW
+  change attachCallers [] (evalStatement Captured.body_0 { defId := 0, blockIdx := 0, stmtIdx := 23, locals := [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sDead, sDead, sDead, sDead, sDead, sDead, sDead] } entryMemory ⟨[]⟩
+    (.assign ⟨0, []⟩ (.binaryOp .le (.move ⟨4, []⟩) (.constant (ConstOperand.mk (.int .i64 true) (ConstLit.scalar (BitVec.ofNat 128 2147483647))))))) = _
+  rw [hE]
   rfl
 
 /-! ## Symbolic execution of the captured body -/
