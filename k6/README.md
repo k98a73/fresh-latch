@@ -130,6 +130,8 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f k6/verify-invariant.sql
 - 商品ごとに `balanced` が `true`（`initial_stock + injected = stock + pending の数量 + confirmed の数量`）
 - `orders_without_items` が `0`
 
+`ledger` に書いた `product_id` が商品として存在しない場合、その行の `stock` は空（NULL）になり、`stock_non_negative` と `balanced` は `false` になる。ledger の記入ミスはこれで検出する。
+
 SQL は `REPEATABLE READ` の読み取り専用トランザクションで実行し、一貫したスナップショットの上で確認する。
 
 ## 4. 結果の記録

@@ -37,20 +37,25 @@ confirmed AS (
     WHERE o.status = 'confirmed'
     GROUP BY oi.product_id
 )
+-- LEFT JOIN にして、ledger に書いた product_id が存在しない場合も行に残す。
+-- その行は stock が NULL になり、stock_non_negative と balanced は false になる。
 SELECT
-    p.id AS product_id,
+    l.product_id,
     p.stock,
     l.initial_stock + l.injected AS total_injected,
     COALESCE(h.quantity, 0) AS pending_quantity,
     COALESCE(c.quantity, 0) AS confirmed_quantity,
-    p.stock >= 0 AS stock_non_negative,
-    l.initial_stock + l.injected
-        = p.stock + COALESCE(h.quantity, 0) + COALESCE(c.quantity, 0) AS balanced
+    COALESCE(p.stock >= 0, false) AS stock_non_negative,
+    COALESCE(
+        l.initial_stock + l.injected
+            = p.stock + COALESCE(h.quantity, 0) + COALESCE(c.quantity, 0),
+        false
+    ) AS balanced
 FROM ledger l
-JOIN products p ON p.id = l.product_id
-LEFT JOIN held h ON h.product_id = p.id
-LEFT JOIN confirmed c ON c.product_id = p.id
-ORDER BY p.id;
+LEFT JOIN products p ON p.id = l.product_id
+LEFT JOIN held h ON h.product_id = l.product_id
+LEFT JOIN confirmed c ON c.product_id = l.product_id
+ORDER BY l.product_id;
 
 -- 注文明細を持たない注文がないことを確認する（0 件であること）。
 SELECT COUNT(*) AS orders_without_items
