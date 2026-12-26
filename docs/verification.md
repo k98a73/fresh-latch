@@ -75,7 +75,7 @@ fresh-latch は、在庫の不変条件（[設計](design.md) を参照）を、
 
 ## 5. DB 接続の予算（手元での確認）
 
-本番は Supabase の session mode（`pool_size` 15）に接続し、Cloud Run のインスタンス上限は 2 にしています。1 インスタンスの `DB_MAX_CONNECTIONS` は 4 です（[デプロイ](deployment.md) の「DB 接続の予算」）。この設定を手元で確かめた結果を記録します。
+本番は Supabase の session mode（`pool_size` 15）に接続し、Cloud Run のインスタンス上限は 2 にしています。1 インスタンスの `DB_MAX_CONNECTIONS` は 3 です（[デプロイ](deployment.md) の「DB 接続の予算」）。この設定を手元で確かめた結果を記録します。
 
 ### 方法
 
@@ -91,12 +91,20 @@ fresh-latch は、在庫の不変条件（[設計](design.md) を参照）を、
 | --- | --- | --- | --- | --- | --- | --- |
 | 10 × 2（既定） | 2 | 20 | 35,107 | 14 | 15（上限に到達） | 3 商品とも `balanced`、`stock_non_negative` |
 | 6 × 2（前の設定） | 2 | 12 | 34,833 | 0 | 12 | 同上 |
-| 4 × 2（現在の設定） | 2 | 8 | 34,984 | 0 | 8 | 同上 |
+| 4 × 2（前の設定） | 2 | 8 | 34,984 | 0 | 8 | 同上 |
 | 4 × 3（超過を想定） | 3 | 12 | 52,291 | 0 | 12 | 同上 |
 | 4 × 4（超過を想定） | 4 | 16 | 69,568 | 169 | 15（上限に到達） | 同上 |
+| 3 × 2（現在の設定） | 2 | 6 | 34,088 | 0 | 6 | 3 商品とも `balanced`、`stock_non_negative` |
+| 3 × 4（現在の設定を 4 台に） | 4 | 12 | 69,745 | 0 | 12 | 同上 |
 
 - 10 × 2 と 4 × 4 で出た 5xx は、すべて `too many connections for role "fl_pool15"`（接続を取得できなかったことを示す `ERROR` ログ）でした。
 - 6 × 2 の結果は、設定を 4 に下げる前の記録として残しています。
+- 3 × 2 と 3 × 4 は、設定を 3 に下げた後の再検証です。手順は上の「方法」と同じで、k6 の `mixed` を `STAGE_VUS=80 RAMP=15s HOLD=45s` で各インスタンスに同時に当てました。商品は 1 回の試験ごとに 3 件を作り、初期在庫 0、投入 200,000 としました（同じデータベースで、試験ごとに新しい商品を使っています）。
+  - 3 × 2：k6 の 2 プロセスの合計 34,088 リクエストで、`unexpected_errors` は 0.00%、`create_order` の p(95) は 17.9 ms と 20.9 ms でした。インスタンスのログには `too many connections` もエラーも出ていません。接続数の最大は 6 でした。
+  - 3 × 4：k6 の 4 プロセスの合計 69,745 リクエストで、`unexpected_errors` は 0.00%、`create_order` の p(95) は 4.8〜5.7 ms でした。ログにもエラーは出ていません。接続数の最大は 12 でした。
+  - 2 つの試験とも、3 商品の不変条件 SQL は `balanced` と `stock_non_negative` が `t` でした。
+  - 2 つの試験の p(95) は、試験ごとに差があります。理由は確かめていません。手元の値であり、本番の性能を示すものではありません。
+  - k6 の出力には `http_5xx_errors` の行がありませんでした。5xx は 0 件と読みます。
 - 各条件とも、インスタンスごとの同時購入者は 80 です。120 並行で 6 × 2 を流したときも 5xx は 0 件でした（39,096 リクエスト、接続数の最大 12）。接続待ち（既定 30 秒）による 500 は、どの条件でも出ませんでした。
 - 6 × 2 の稼働中に `DB_MAX_CONNECTIONS=2` の `migrate` を実行し、成功しました。新規の空のデータベースでも、8 件のマイグレーションが成功しました。負荷中の監視で観測した最大は 12 で、migrate の接続と上限が重なった瞬間は確認できていません（サンプリング 0.2 秒）。
 
@@ -118,7 +126,7 @@ CREATE DATABASE fl_verify OWNER fl_pool15;
 # アプリ（台数分。別ポート。DATABASE_URL は検証用の 127.0.0.1 を明示）
 env -i PATH="$PATH" APP_ENV=production APP_DEBUG=false APP_URL=http://127.0.0.1:<port> \
   APP_KEY=<key> LOG_CHANNEL=stderr DB_CONNECTION=postgres DATABASE_URL=<検証用URL> \
-  ADMIN_API_KEY=<key> DB_MAX_CONNECTIONS=4 ./fresh-latch serve --host 127.0.0.1 --port <port>
+  ADMIN_API_KEY=<key> DB_MAX_CONNECTIONS=3 ./fresh-latch serve --host 127.0.0.1 --port <port>
 
 # 負荷（インスタンスごとに 1 プロセス）
 BASE_URL=http://127.0.0.1:<port> SCENARIO=mixed PRODUCT_IDS=<ids> STAGE_VUS=80 RAMP=15s HOLD=45s \
@@ -131,6 +139,7 @@ BASE_URL=http://127.0.0.1:<port> SCENARIO=mixed PRODUCT_IDS=<ids> STAGE_VUS=80 R
 ## 確認していないこと
 
 - 本番の性能値（レスポンス時間や同時処理数の上限）
+- 6 台以上（18 本）の挙動と、5 台（15 本）に migrate や `psql` などの接続が重なる場合（17 本）の挙動。手元では 4 台までしか試していません
 - 負荷試験の結果を使った、同時購入者 5,000 人での動作
 - Anneal の receipt の人による確認（CI の Anneal ジョブは成功。receipt は未確認）
 - 注文の確保や決済の全体を対象にした形式検証
