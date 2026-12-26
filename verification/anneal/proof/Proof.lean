@@ -13,7 +13,7 @@ import Anneal.LinearArith
 
 namespace Proof
 
-open Trusted.MirAst Trusted.MirSemantics Anneal.MirWp Anneal.InitLemmas
+open Trusted.MirAst Trusted.MirSemantics Anneal.MirWp Anneal.InitLemmas Anneal.LinearArith
 
 /-! ## Constants and basic bit-vector facts -/
 
