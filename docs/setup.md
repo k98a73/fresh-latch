@@ -120,7 +120,7 @@ git config --local core.hooksPath .githooks
   ```
 
 - GitHub の Push Protection は、対応する秘密情報を含むプッシュを受理する前にブロックします。
-- GitHub Actions は、rustfmt と Clippy のチェック、PostgreSQL を使ったテストを実行します。プルリクエストでは、Betterleaks がベースブランチに含まれていないコミットを検査し、見つけた秘密情報の値を伏せて報告します。
+- GitHub Actions は、rustfmt と Clippy のチェック、cargo-deny による依存関係ポリシーのチェック（`deny.toml`）、PostgreSQL を使ったテストを実行します。プルリクエストでは、Betterleaks がベースブランチに含まれていないコミットを検査し、見つけた秘密情報の値を伏せて報告します。
 
 Git フックを回避するための `--no-verify` は使わないでください。失敗の原因を直します。
 
