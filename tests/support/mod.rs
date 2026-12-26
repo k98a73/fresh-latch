@@ -2,6 +2,8 @@
 //!
 //! `refresh_database` runs a whole test on one connection, so nothing in such a test can block
 //! on a row lock.
+// Tests may unwrap/expect: a panic is how a failing test reports itself. Production code is not exempt.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};

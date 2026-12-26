@@ -49,6 +49,7 @@ cp .env.example .env
 
 - `DB_CONNECTION=postgres`
 - `DATABASE_URL=` の右側に、手順 3 で確認した `DB_URL` の値
+- 任意で `DB_MAX_CONNECTIONS`（1 インスタンスあたりの DB 接続数の上限。省略時は 10）。本番の値 3 と、その理由は [デプロイ](deployment.md) の「DB 接続の予算」を参照
 
 `.env` には秘密情報を書きます。Git には含めず、値を共有しないでください。
 
@@ -119,7 +120,7 @@ git config --local core.hooksPath .githooks
   ```
 
 - GitHub の Push Protection は、対応する秘密情報を含むプッシュを受理する前にブロックします。
-- GitHub Actions は、rustfmt と Clippy のチェック、PostgreSQL を使ったテストを実行します。プルリクエストでは、Betterleaks がベースブランチに含まれていないコミットを検査し、見つけた秘密情報の値を伏せて報告します。
+- GitHub Actions は、rustfmt と Clippy のチェック、cargo-deny による依存関係ポリシーのチェック（`deny.toml`）、PostgreSQL を使ったテストを実行します。プルリクエストでは、Betterleaks がベースブランチに含まれていないコミットを検査し、見つけた秘密情報の値を伏せて報告します。
 
 Git フックを回避するための `--no-verify` は使わないでください。失敗の原因を直します。
 

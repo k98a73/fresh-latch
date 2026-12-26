@@ -33,6 +33,7 @@
 
 - [ ] `cargo fmt --check`
 - [ ] `cargo clippy --all-targets -- -D warnings`
+- [ ] `cargo deny check`
 - [ ] `cargo test`（PostgreSQL）
 - [ ] `no-comments`を実行
 - [ ] `verify-fresh-latch`を実行

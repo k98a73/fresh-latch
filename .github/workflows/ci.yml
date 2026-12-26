@@ -146,6 +146,16 @@ jobs:
             - name: Lint
               run: cargo clippy --all-targets -- -D warnings
 
+            # Part of the `Rust` job so the required check covers dependency policy too.
+            # deny.toml is not Markdown, so the change detection always runs this job for it.
+            - name: Dependency policy
+              uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+              with:
+                  # The action image ships Rust 1.85, which cannot parse .cargo/config.toml's table-form include.
+                  rust-version: stable
+                  command: check
+                  arguments: --all-features
+
             - name: Test
               run: cargo test
 
@@ -272,7 +282,7 @@ jobs:
                       --image="$IMAGE" --service-account="$CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT" \
                       --command=/app/fresh-latch --args=migrate,--force,--no-interaction \
                       --tasks=1 --max-retries=0 --task-timeout=300s \
-                      --set-env-vars='APP_ENV=production,APP_DEBUG=false,DB_CONNECTION=postgres' \
+                      --set-env-vars='APP_ENV=production,APP_DEBUG=false,DB_CONNECTION=postgres,DB_MAX_CONNECTIONS=2' \
                       --set-secrets='APP_KEY=fresh-latch-app-key:latest,DATABASE_URL=fresh-latch-database-url:latest' \
                       --execute-now --wait --quiet
 
@@ -280,8 +290,9 @@ jobs:
                       --project="$GCP_PROJECT_ID" --region="$GCP_REGION" \
                       --image="$IMAGE" --service-account="$CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT" \
                       --port=8080 --no-invoker-iam-check \
+                      --max=2 \
                       --startup-probe='httpGet.path=/up,httpGet.port=8080' \
-                      --set-env-vars="APP_ENV=production,APP_DEBUG=false,DB_CONNECTION=postgres,APP_URL=$APP_URL" \
+                      --set-env-vars="APP_ENV=production,APP_DEBUG=false,DB_CONNECTION=postgres,DB_MAX_CONNECTIONS=3,APP_URL=$APP_URL" \
                       --set-secrets='APP_KEY=fresh-latch-app-key:latest,DATABASE_URL=fresh-latch-database-url:latest,ADMIN_API_KEY=fresh-latch-admin-api-key:latest,SCHEDULER_KEY=fresh-latch-scheduler-key:latest' \
                       --quiet
 
