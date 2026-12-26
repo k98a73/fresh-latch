@@ -2,6 +2,8 @@
 //!
 //! The framework sets UTC when it connects, so these tests change the zone afterwards.
 //! `refresh_database` keeps a whole test on one connection, so the change applies to every request.
+// Tests may unwrap/expect: a panic is how a failing test reports itself. Production code is not exempt.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use app::actions::expired_holds;
 use app::models::{Order, OrderStatus, Product};
