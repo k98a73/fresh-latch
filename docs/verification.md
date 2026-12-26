@@ -10,6 +10,7 @@ fresh-latch は、在庫の不変条件（[設計](design.md) を参照）を、
 | k6 負荷試験 | 注文から決済までの流れと在庫の不変条件 | 手動（ローカルの release ビルドと PostgreSQL 16 で実施。Cloud Run では未実施） | ローカルで同時 2,500 購入者まで実施。結果は [検証レポート](verification-report.md) |
 | TLA+ モデル検査 | 在庫の加算上限（`NoDatabaseOverflow`、`ReleaseFits`）の並行処理での性質 | 手動（Java と TLA+ ツールが必要） | 手順あり |
 | Anneal 形式検証 | 在庫の加算上限の判定関数が、Lean の仕様どおりか | GitHub Actions（Linux のみ） | CI の Anneal ジョブは成功（receipt は未確認） |
+| DB 接続の予算 | ロール接続上限 15 で模擬した 2〜4 インスタンスで、接続超過の 500 の有無と接続数の最大値 | 手動（手元の PostgreSQL） | 結果あり（下の 5） |
 
 ## 1. Rust の自動テスト
 
@@ -71,6 +72,61 @@ fresh-latch は、在庫の不変条件（[設計](design.md) を参照）を、
 - 単体テストは `cd verification/anneal && cargo test` で実行できます。
 
 そのため、この検証を「証明済み」とは書きません。言えるのは、alpha 版の Anneal が `stock_addition_fits` を `proof/Spec.lean` の仕様どおりと CI で機械検査した、という範囲までです。対象は上記の純粋関数だけで、本番の証明ではありません。
+
+## 5. DB 接続の予算（手元での確認）
+
+本番は Supabase の session mode（`pool_size` 15）に接続し、Cloud Run のインスタンス上限は 2 にしています。1 インスタンスの `DB_MAX_CONNECTIONS` は 4 です（[デプロイ](deployment.md) の「DB 接続の予算」）。この設定を手元で確かめた結果を記録します。
+
+### 方法
+
+- PostgreSQL 17.12（Supabase CLI のキャッシュ版）を、テスト用の空のクラスタで起動しました。Supabase のローカル環境は使っていません。
+- `CREATE ROLE ... LOGIN CONNECTION LIMIT 15` の検証用ロールを作り、`pool_size` 15 を模擬しました。
+- release ビルドのアプリを、別々のポートで 2〜4 プロセス起動しました。
+- k6 の `mixed` シナリオを全インスタンスに同時に当てました（各インスタンスに同時購入者 80）。`pg_stat_activity` でロールの接続数を 0.2 秒ごとに数えました。
+- 終了後、[k6/verify-invariant.sql](../k6/verify-invariant.sql) を商品 3 件に対して実行しました（初期在庫 0、投入 200,000）。
+
+### 結果
+
+| 条件 | インスタンス数 | 理論上の接続数（台数 × `DB_MAX_CONNECTIONS`） | リクエスト数 | 5xx | 接続数の最大 | 不変条件 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 10 × 2（既定） | 2 | 20 | 35,107 | 14 | 15（上限に到達） | 3 商品とも `balanced`、`stock_non_negative` |
+| 6 × 2（前の設定） | 2 | 12 | 34,833 | 0 | 12 | 同上 |
+| 4 × 2（現在の設定） | 2 | 8 | 34,984 | 0 | 8 | 同上 |
+| 4 × 3（超過を想定） | 3 | 12 | 52,291 | 0 | 12 | 同上 |
+| 4 × 4（超過を想定） | 4 | 16 | 69,568 | 169 | 15（上限に到達） | 同上 |
+
+- 10 × 2 と 4 × 4 で出た 5xx は、すべて `too many connections for role "fl_pool15"`（接続を取得できなかったことを示す `ERROR` ログ）でした。
+- 6 × 2 の結果は、設定を 4 に下げる前の記録として残しています。
+- 各条件とも、インスタンスごとの同時購入者は 80 です。120 並行で 6 × 2 を流したときも 5xx は 0 件でした（39,096 リクエスト、接続数の最大 12）。接続待ち（既定 30 秒）による 500 は、どの条件でも出ませんでした。
+- 6 × 2 の稼働中に `DB_MAX_CONNECTIONS=2` の `migrate` を実行し、成功しました。新規の空のデータベースでも、8 件のマイグレーションが成功しました。負荷中の監視で観測した最大は 12 で、migrate の接続と上限が重なった瞬間は確認できていません（サンプリング 0.2 秒）。
+
+### 本番との違い
+
+- エラー文言が違います。本番は `EMAXCONNSESSION`（Supabase のプーラー）で、ここではロールの接続上限のエラーです。
+- ロールの接続上限は、Supabase のプーラーの `pool_size` と同じ仕組みではありません。接続の確立や解放の挙動も違います。
+- 本番と RTT が違うため、接続の確立と解放にかかる時間も違います。
+- 負荷の規模が小さく、10 × 2 の 5xx 率は約 0.04%（14 / 35,107）です。本番の約 44% とは一致しません。
+- Cloud Run のスケールアウト、デプロイ中の新旧の重なり、429 は再現していません。インスタンスは手動で起動した固定台数です。
+
+### 実行の要点
+
+```sh
+# ロールと DB（1 回だけ）
+CREATE ROLE fl_pool15 LOGIN CONNECTION LIMIT 15;
+CREATE DATABASE fl_verify OWNER fl_pool15;
+
+# アプリ（台数分。別ポート。DATABASE_URL は検証用の 127.0.0.1 を明示）
+env -i PATH="$PATH" APP_ENV=production APP_DEBUG=false APP_URL=http://127.0.0.1:<port> \
+  APP_KEY=<key> LOG_CHANNEL=stderr DB_CONNECTION=postgres DATABASE_URL=<検証用URL> \
+  ADMIN_API_KEY=<key> DB_MAX_CONNECTIONS=4 ./fresh-latch serve --host 127.0.0.1 --port <port>
+
+# 負荷（インスタンスごとに 1 プロセス）
+BASE_URL=http://127.0.0.1:<port> SCENARIO=mixed PRODUCT_IDS=<ids> STAGE_VUS=80 RAMP=15s HOLD=45s \
+  k6 run k6/checkout-load.js
+```
+
+- 検証用の鍵、ロール、データベース、起動したプロセスは、検証の後に片付けました。
+- 本番の `DATABASE_URL` や Cloud Run には接続していません。
 
 ## 確認していないこと
 
