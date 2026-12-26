@@ -185,11 +185,338 @@ private theorem valid_stock_args (a b c : BitVec 128)
   rw [checkArgsMatch_cons_iff]
   exact ⟨_, _, rfl, checkVal_int_iff.mpr ⟨c, rfl, hc⟩, rfl⟩
 
+/-! ## Slot values and shorthands for the symbolic trace -/
+
+/-- An uninitialized immediate slot. -/
+private def sNil : LocalSlot := .immediate none
+
+/-- A dead slot. -/
+private def sDead : LocalSlot := .dead
+
+private def sI32 (v : BitVec 128) : LocalSlot := .immediate (some (.scalar ⟨.i32, true, v⟩))
+
+private def sI64 (v : BitVec 128) : LocalSlot := .immediate (some (.scalar ⟨.i64, true, v⟩))
+
+private def sBool (v : Bool) : LocalSlot := .immediate (some (.bool v))
+
+/-- The `i64` encoding of the decoded sum `a + b`. -/
+private abbrev wAB (a b : BitVec 128) : BitVec 128 :=
+  truncateBits .i64 (bvOfInt 128 (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩))
+
+/-- The `i64` encoding of the decoded sum `a + b + c`. -/
+private abbrev wABC (a b c : BitVec 128) : BitVec 128 :=
+  truncateBits .i64 (bvOfInt 128
+    (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩))
+
+/-! ## Range and decoding facts, one declaration each -/
+
+private theorem sum2_range (a b : BitVec 128) (ha : truncateBits .i32 a = a)
+    (hb : truncateBits .i32 b = b) :
+    Int.negSucc 9223372036854775807 ≤ decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ ∧
+      decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ ≤ 9223372036854775807 := by
+  have hXb := dec32 a (lt32 ha)
+  have hYb := dec32 b (lt32 hb)
+  exact ⟨int_le_trans (by decide) (int_add_le_add hXb.1 hYb.1),
+    int_le_trans (int_add_le_add hXb.2 hYb.2) (by decide)⟩
+
+private theorem sum3_range (a b c : BitVec 128) (ha : truncateBits .i32 a = a)
+    (hb : truncateBits .i32 b = b) (hc : truncateBits .i32 c = c) :
+    Int.negSucc 9223372036854775807 ≤
+        decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩ ∧
+      decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩
+        ≤ 9223372036854775807 := by
+  have hXb := dec32 a (lt32 ha)
+  have hYb := dec32 b (lt32 hb)
+  have hZb := dec32 c (lt32 hc)
+  exact ⟨int_le_trans (by decide) (int_add_le_add (int_add_le_add hXb.1 hYb.1) hZb.1),
+    int_le_trans (int_add_le_add (int_add_le_add hXb.2 hYb.2) hZb.2) (by decide)⟩
+
+private theorem dec_wrap2 (a b : BitVec 128) (ha : truncateBits .i32 a = a)
+    (hb : truncateBits .i32 b = b) :
+    decodeScalar ⟨.i64, true, wAB a b⟩ = decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ :=
+  decode_i64_wrap _ (sum2_range a b ha hb).1 (sum2_range a b ha hb).2
+
+private theorem dec_wrap3 (a b c : BitVec 128) (ha : truncateBits .i32 a = a)
+    (hb : truncateBits .i32 b = b) (hc : truncateBits .i32 c = c) :
+    decodeScalar ⟨.i64, true, wABC a b c⟩ =
+      decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩ :=
+  decode_i64_wrap _ (sum3_range a b c ha hb hc).1 (sum3_range a b c ha hb hc).2
+
+private theorem const_dec :
+    decodeScalar ⟨.i64, true, truncateBits .i64 (BitVec.ofNat 128 2147483647)⟩ = 2147483647 := by
+  have hCt : truncateBits .i64 (BitVec.ofNat 128 2147483647) = BitVec.ofNat 128 2147483647 :=
+    truncateBits_of_toNat_lt (by decide)
+  rw [hCt, decodeScalar_signed_of_lt_half
+    (show (BitVec.ofNat 128 2147483647).toNat < intWidthHalfModulus .i64 by decide)]
+  decide
+
+/-! ## Statement steps (each its own declaration, so heartbeats are per step) -/
+
+/-- Statement 4: `_7 = copy _1`. -/
+private theorem st4 (a b c : BitVec 128) (ha : truncateBits .i32 a = a) :
+    evalStep (bodyProg Captured.body_0) 0
+      (mkState 0 4 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sNil, sDead, sDead, sDead, sDead]) =
+      .step (mkState 0 5 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sI32 a, sDead, sDead, sDead, sDead]) := by
+  have hW := write_int .i32 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sNil, sDead, sDead, sDead, sDead]
+    7 a ha none [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sI32 a, sDead, sDead, sDead, sDead] rfl rfl
+  change (match writePlace _ entryMemory 7 (.int .i32 true) (.scalar ⟨.i32, true, a⟩) with
+    | .error k => StepResult.fault k
+    | .ok (ls, m) => StepResult.step ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 5, locals := ls }], callerMem := ⟨[]⟩, mem := m } : State)) = _
+  rw [hW]
+  rfl
+
+/-- Statement 5: `_6 = cast(move _7) as i64`. -/
+private theorem st5 (a b c x : BitVec 128)
+    (hX : evalIntToIntCast (.scalar ⟨.i32, true, a⟩) (.int .i64 true) = .ok (.scalar ⟨.i64, true, x⟩))
+    (hXt : truncateBits .i64 x = x) :
+    evalStep (bodyProg Captured.body_0) 0
+      (mkState 0 5 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sI32 a, sDead, sDead, sDead, sDead]) =
+      .step (mkState 0 6 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sNil, sDead, sDead, sDead, sDead]) := by
+  have hR : evalRvalue Captured.body_0.locals
+      [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sI32 a, sDead, sDead, sDead, sDead] entryMemory
+      (.int .i64 true) (.cast .intToInt (.move ⟨7, []⟩) (.int .i64 true)) =
+      .ok (.scalar ⟨.i64, true, x⟩,
+        [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sNil, sDead, sDead, sDead, sDead], entryMemory) := by
+    unfold evalRvalue
+    change (match evalIntToIntCast (.scalar ⟨.i32, true, a⟩) (.int .i64 true) with
+      | .error k => Except.error k
+      | .ok res => Except.ok (res,
+          [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sNil, sDead, sDead, sDead, sDead], entryMemory)) = _
+    rw [hX]
+  have hW := write_int .i64 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sNil, sDead, sDead, sDead, sDead]
+    6 x hXt none [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sNil, sDead, sDead, sDead, sDead] rfl rfl
+  change (match evalRvalue Captured.body_0.locals
+      [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sI32 a, sDead, sDead, sDead, sDead] entryMemory
+      (.int .i64 true) (.cast .intToInt (.move ⟨7, []⟩) (.int .i64 true)) with
+    | .error k => StepResult.fault k
+    | .ok (val, l1, m1) => match writePlace l1 m1 6 (.int .i64 true) val with
+      | .error k => StepResult.fault k
+      | .ok (ls, m) => StepResult.step
+          ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 5 + 1, locals := ls }],
+             callerMem := ⟨[]⟩, mem := m } : State)) = _
+  rw [hR]
+  dsimp only
+  rw [hW]
+  rfl
+
+/-- Statement 9: `_9 = copy _2`. -/
+private theorem st9 (a b c x : BitVec 128) (hb : truncateBits .i32 b = b) :
+    evalStep (bodyProg Captured.body_0) 0
+      (mkState 0 9 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sNil, sDead, sDead]) =
+      .step (mkState 0 10 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sI32 b, sDead, sDead]) := by
+  have hW := write_int .i32 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sNil, sDead, sDead]
+    9 b hb none [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sI32 b, sDead, sDead] rfl rfl
+  change (match writePlace _ entryMemory 9 (.int .i32 true) (.scalar ⟨.i32, true, b⟩) with
+    | .error k => StepResult.fault k
+    | .ok (ls, m) => StepResult.step ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 10, locals := ls }], callerMem := ⟨[]⟩, mem := m } : State)) = _
+  rw [hW]
+  rfl
+
+/-- Statement 10: `_8 = cast(move _9) as i64`. -/
+private theorem st10 (a b c x y : BitVec 128)
+    (hY : evalIntToIntCast (.scalar ⟨.i32, true, b⟩) (.int .i64 true) = .ok (.scalar ⟨.i64, true, y⟩))
+    (hYt : truncateBits .i64 y = y) :
+    evalStep (bodyProg Captured.body_0) 0
+      (mkState 0 10 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sI32 b, sDead, sDead]) =
+      .step (mkState 0 11 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sI64 y, sNil, sDead, sDead]) := by
+  have hR : evalRvalue Captured.body_0.locals
+      [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sI32 b, sDead, sDead] entryMemory
+      (.int .i64 true) (.cast .intToInt (.move ⟨9, []⟩) (.int .i64 true)) =
+      .ok (.scalar ⟨.i64, true, y⟩,
+        [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sNil, sDead, sDead], entryMemory) := by
+    unfold evalRvalue
+    change (match evalIntToIntCast (.scalar ⟨.i32, true, b⟩) (.int .i64 true) with
+      | .error k => Except.error k
+      | .ok res => Except.ok (res,
+          [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sNil, sDead, sDead], entryMemory)) = _
+    rw [hY]
+  have hW := write_int .i64 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sNil, sDead, sDead]
+    8 y hYt none [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sI64 y, sNil, sDead, sDead] rfl rfl
+  change (match evalRvalue Captured.body_0.locals
+      [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sI32 b, sDead, sDead] entryMemory
+      (.int .i64 true) (.cast .intToInt (.move ⟨9, []⟩) (.int .i64 true)) with
+    | .error k => StepResult.fault k
+    | .ok (val, l1, m1) => match writePlace l1 m1 8 (.int .i64 true) val with
+      | .error k => StepResult.fault k
+      | .ok (ls, m) => StepResult.step
+          ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 11, locals := ls }],
+             callerMem := ⟨[]⟩, mem := m } : State)) = _
+  rw [hR]
+  dsimp only
+  rw [hW]
+  rfl
+
+/-- Statement 12: `_5 = Add(move _6, move _8)` on `i64`. -/
+private theorem st12 (a b c x y : BitVec 128)
+    (hXd : decodeScalar ⟨.i64, true, x⟩ = decodeScalar ⟨.i32, true, a⟩)
+    (hYd : decodeScalar ⟨.i64, true, y⟩ = decodeScalar ⟨.i32, true, b⟩) :
+    evalStep (bodyProg Captured.body_0) 0
+      (mkState 0 12 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sI64 y, sDead, sDead, sDead]) =
+      .step (mkState 0 13 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sNil, sDead, sNil, sDead, sDead, sDead]) := by
+  have hR : evalRvalue Captured.body_0.locals
+      [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sI64 y, sDead, sDead, sDead] entryMemory
+      (.int .i64 true) (.binaryOp .add (.move ⟨6, []⟩) (.move ⟨8, []⟩)) =
+      .ok (.scalar ⟨.i64, true, wAB a b⟩,
+        [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sDead, sNil, sDead, sDead, sDead], entryMemory) := by
+    unfold evalRvalue
+    change (match evalBinOp .add (.scalar ⟨.i64, true, x⟩) (.scalar ⟨.i64, true, y⟩) with
+      | .error k => Except.error k
+      | .ok res => Except.ok (res,
+          [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sDead, sNil, sDead, sDead, sDead], entryMemory)) = _
+    rw [evalBinOp_add_eq .i64 true x y, hXd, hYd]
+  have hW := write_int .i64 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sDead, sNil, sDead, sDead, sDead]
+    5 (wAB a b) (truncateBits_idem .i64 _) none
+    [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sNil, sDead, sNil, sDead, sDead, sDead] rfl rfl
+  change (match evalRvalue Captured.body_0.locals
+      [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sI64 y, sDead, sDead, sDead] entryMemory
+      (.int .i64 true) (.binaryOp .add (.move ⟨6, []⟩) (.move ⟨8, []⟩)) with
+    | .error k => StepResult.fault k
+    | .ok (val, l1, m1) => match writePlace l1 m1 5 (.int .i64 true) val with
+      | .error k => StepResult.fault k
+      | .ok (ls, m) => StepResult.step
+          ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 13, locals := ls }],
+             callerMem := ⟨[]⟩, mem := m } : State)) = _
+  rw [hR]
+  dsimp only
+  rw [hW]
+  rfl
+
+/-- Statement 17: `_11 = copy _3`. -/
+private theorem st17 (a b c : BitVec 128) (hc : truncateBits .i32 c = c) :
+    evalStep (bodyProg Captured.body_0) 0
+      (mkState 0 17 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sNil]) =
+      .step (mkState 0 18 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sI32 c]) := by
+  have hW := write_int .i32 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sNil]
+    11 c hc none
+    [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sI32 c] rfl rfl
+  change (match writePlace _ entryMemory 11 (.int .i32 true) (.scalar ⟨.i32, true, c⟩) with
+    | .error k => StepResult.fault k
+    | .ok (ls, m) => StepResult.step ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 18, locals := ls }], callerMem := ⟨[]⟩, mem := m } : State)) = _
+  rw [hW]
+  rfl
+
+/-- Statement 18: `_10 = cast(move _11) as i64`. -/
+private theorem st18 (a b c z : BitVec 128)
+    (hZ : evalIntToIntCast (.scalar ⟨.i32, true, c⟩) (.int .i64 true) = .ok (.scalar ⟨.i64, true, z⟩))
+    (hZt : truncateBits .i64 z = z) :
+    evalStep (bodyProg Captured.body_0) 0
+      (mkState 0 18 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sI32 c]) =
+      .step (mkState 0 19 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sI64 z, sNil]) := by
+  have hR : evalRvalue Captured.body_0.locals
+      [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sI32 c] entryMemory
+      (.int .i64 true) (.cast .intToInt (.move ⟨11, []⟩) (.int .i64 true)) =
+      .ok (.scalar ⟨.i64, true, z⟩,
+        [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sNil], entryMemory) := by
+    unfold evalRvalue
+    change (match evalIntToIntCast (.scalar ⟨.i32, true, c⟩) (.int .i64 true) with
+      | .error k => Except.error k
+      | .ok res => Except.ok (res,
+          [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sNil], entryMemory)) = _
+    rw [hZ]
+  have hW := write_int .i64 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sNil]
+    10 z hZt none
+    [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sI64 z, sNil] rfl rfl
+  change (match evalRvalue Captured.body_0.locals
+      [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sI32 c] entryMemory
+      (.int .i64 true) (.cast .intToInt (.move ⟨11, []⟩) (.int .i64 true)) with
+    | .error k => StepResult.fault k
+    | .ok (val, l1, m1) => match writePlace l1 m1 10 (.int .i64 true) val with
+      | .error k => StepResult.fault k
+      | .ok (ls, m) => StepResult.step
+          ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 19, locals := ls }],
+             callerMem := ⟨[]⟩, mem := m } : State)) = _
+  rw [hR]
+  dsimp only
+  rw [hW]
+  rfl
+
+/-- Statement 20: `_4 = Add(move _5, move _10)` on `i64`, with the decoded total. -/
+private theorem st20 (a b c z : BitVec 128)
+    (hPd : decodeScalar ⟨.i64, true, wAB a b⟩ = decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩)
+    (hZd : decodeScalar ⟨.i64, true, z⟩ = decodeScalar ⟨.i32, true, c⟩) :
+    evalStep (bodyProg Captured.body_0) 0
+      (mkState 0 20 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sI64 z, sDead]) =
+      .step (mkState 0 21 [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sNil, sDead, sDead, sDead, sDead, sNil, sDead]) := by
+  have hR : evalRvalue Captured.body_0.locals
+      [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sI64 z, sDead] entryMemory
+      (.int .i64 true) (.binaryOp .add (.move ⟨5, []⟩) (.move ⟨10, []⟩)) =
+      .ok (.scalar ⟨.i64, true, wABC a b c⟩,
+        [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sDead, sDead, sDead, sDead, sNil, sDead], entryMemory) := by
+    unfold evalRvalue
+    change (match evalBinOp .add (.scalar ⟨.i64, true, wAB a b⟩) (.scalar ⟨.i64, true, z⟩) with
+      | .error k => Except.error k
+      | .ok res => Except.ok (res,
+          [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sDead, sDead, sDead, sDead, sNil, sDead], entryMemory)) = _
+    rw [evalBinOp_add_eq .i64 true _ z, hPd, hZd]
+  have hW := write_int .i64 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sDead, sDead, sDead, sDead, sNil, sDead]
+    4 (wABC a b c) (truncateBits_idem .i64 _) none
+    [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sNil, sDead, sDead, sDead, sDead, sNil, sDead] rfl rfl
+  change (match evalRvalue Captured.body_0.locals
+      [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sI64 z, sDead] entryMemory
+      (.int .i64 true) (.binaryOp .add (.move ⟨5, []⟩) (.move ⟨10, []⟩)) with
+    | .error k => StepResult.fault k
+    | .ok (val, l1, m1) => match writePlace l1 m1 4 (.int .i64 true) val with
+      | .error k => StepResult.fault k
+      | .ok (ls, m) => StepResult.step
+          ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 21, locals := ls }],
+             callerMem := ⟨[]⟩, mem := m } : State)) = _
+  rw [hR]
+  dsimp only
+  rw [hW]
+  rfl
+
+/-- Statement 23: `_0 = Le(move _4, const 2147483647)`. -/
+private theorem st23 (a b c : BitVec 128)
+    (hQd : decodeScalar ⟨.i64, true, wABC a b c⟩ =
+      decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩)
+    (hCd : decodeScalar ⟨.i64, true, truncateBits .i64 (BitVec.ofNat 128 2147483647)⟩ = 2147483647) :
+    evalStep (bodyProg Captured.body_0) 0
+      (mkState 0 23 [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sDead, sDead, sDead, sDead, sDead, sDead, sDead]) =
+      .step (mkState 0 24 [sBool (decide (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ +
+        decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647)), sI32 a, sI32 b, sI32 c, sNil, sDead, sDead, sDead,
+        sDead, sDead, sDead, sDead]) := by
+  have hR : evalRvalue Captured.body_0.locals
+      [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sDead, sDead, sDead, sDead, sDead, sDead, sDead] entryMemory
+      .bool
+      (.binaryOp .le (.move ⟨4, []⟩)
+        (.constant (ConstOperand.mk (.int .i64 true) (ConstLit.scalar (BitVec.ofNat 128 2147483647))))) =
+      .ok (.bool (decide (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ +
+        decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647)),
+        [sNil, sI32 a, sI32 b, sI32 c, sNil, sDead, sDead, sDead, sDead, sDead, sDead, sDead], entryMemory) := by
+    unfold evalRvalue
+    change (match evalBinOp .le (.scalar ⟨.i64, true, wABC a b c⟩)
+        (.scalar ⟨.i64, true, truncateBits .i64 (BitVec.ofNat 128 2147483647)⟩) with
+      | .error k => Except.error k
+      | .ok res => Except.ok (res,
+          [sNil, sI32 a, sI32 b, sI32 c, sNil, sDead, sDead, sDead, sDead, sDead, sDead, sDead], entryMemory)) = _
+    rw [(evalBinOp_cmp_eq .i64 true _ _).2.2.2.1, hQd, hCd]
+  have hW := write_bool [sNil, sI32 a, sI32 b, sI32 c, sNil, sDead, sDead, sDead, sDead, sDead, sDead, sDead] 0
+    (decide (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ +
+      decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647))
+    [sBool (decide (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ +
+      decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647)), sI32 a, sI32 b, sI32 c, sNil, sDead, sDead, sDead,
+      sDead, sDead, sDead, sDead] none rfl rfl
+  change (match evalRvalue Captured.body_0.locals
+      [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sDead, sDead, sDead, sDead, sDead, sDead, sDead] entryMemory
+      .bool
+      (.binaryOp .le (.move ⟨4, []⟩)
+        (.constant (ConstOperand.mk (.int .i64 true) (ConstLit.scalar (BitVec.ofNat 128 2147483647))))) with
+    | .error k => StepResult.fault k
+    | .ok (val, l1, m1) => match writePlace l1 m1 0 .bool val with
+      | .error k => StepResult.fault k
+      | .ok (ls, m) => StepResult.step
+          ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 24, locals := ls }],
+             callerMem := ⟨[]⟩, mem := m } : State)) = _
+  rw [hR]
+  dsimp only
+  rw [hW]
+  rfl
+
 /-! ## Symbolic execution of the captured body -/
 
 /-- The body, given the widened operands x, y, z of a, b, c, returns
-`decide (a + b + c <= 2147483647)` in the decoded sense. The 25 statements of the single
-basic block are stepped one by one. -/
+`decide (a + b + c <= 2147483647)` in the decoded sense. The statement steps are
+separate declarations; the rest are `rfl` steps on closed slot lists. -/
 private theorem executes_core (a b c x y z : BitVec 128)
     (ha : truncateBits .i32 a = a) (hb : truncateBits .i32 b = b) (hc : truncateBits .i32 c = c)
     (hX : evalIntToIntCast (.scalar ⟨.i32, true, a⟩) (.int .i64 true) = .ok (.scalar ⟨.i64, true, x⟩))
@@ -204,301 +531,78 @@ private theorem executes_core (a b c x y z : BitVec 128)
         0 Captured.body_0.locals))
       (.bool (decide (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ +
         decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647))) := by
-  -- Range facts for the decoded operands and the sums.
-  have hXb := dec32 a (lt32 ha)
-  have hYb := dec32 b (lt32 hb)
-  have hZb := dec32 c (lt32 hc)
-  have lo1 : Int.negSucc 9223372036854775807 ≤ decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ :=
-    int_le_trans (by decide) (int_add_le_add hXb.1 hYb.1)
-  have hi1 : decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ ≤ 9223372036854775807 :=
-    int_le_trans (int_add_le_add hXb.2 hYb.2) (by decide)
-  have lo2 : Int.negSucc 9223372036854775807 ≤
-      decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩ :=
-    int_le_trans (by decide) (int_add_le_add (int_add_le_add hXb.1 hYb.1) hZb.1)
-  have hi2 : decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩
-      ≤ 9223372036854775807 :=
-    int_le_trans (int_add_le_add (int_add_le_add hXb.2 hYb.2) hZb.2) (by decide)
-  have hPd := decode_i64_wrap (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩) lo1 hi1
-  have hQd := decode_i64_wrap (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ +
-    decodeScalar ⟨.i32, true, c⟩) lo2 hi2
-  -- The constant 2147483647 as an i64 slot value.
-  have hCt : truncateBits .i64 (BitVec.ofNat 128 2147483647) = BitVec.ofNat 128 2147483647 :=
-    truncateBits_of_toNat_lt (by decide)
-  have hCd : decodeScalar ⟨.i64, true, truncateBits .i64 (BitVec.ofNat 128 2147483647)⟩ = 2147483647 := by
-    rw [hCt, decodeScalar_signed_of_lt_half
-      (show (BitVec.ofNat 128 2147483647).toNat < intWidthHalfModulus .i64 by decide)]
-    decide
-  -- Slot values (MIR locals) used in the trace.
-  let nn : LocalSlot := .immediate none
-  let dd : LocalSlot := .dead
-  let sa : LocalSlot := .immediate (some (.scalar ⟨.i32, true, a⟩))
-  let sb : LocalSlot := .immediate (some (.scalar ⟨.i32, true, b⟩))
-  let sc : LocalSlot := .immediate (some (.scalar ⟨.i32, true, c⟩))
-  let sx : LocalSlot := .immediate (some (.scalar ⟨.i64, true, x⟩))
-  let sy : LocalSlot := .immediate (some (.scalar ⟨.i64, true, y⟩))
-  let sz : LocalSlot := .immediate (some (.scalar ⟨.i64, true, z⟩))
+  have hPd := dec_wrap2 a b ha hb
+  have hQd := dec_wrap3 a b c ha hb hc
   have hInit : initLocalsLoop Captured.body_0
       [.scalar ⟨.i32, true, a⟩, .scalar ⟨.i32, true, b⟩, .scalar ⟨.i32, true, c⟩]
-      0 Captured.body_0.locals = [nn, sa, sb, sc, dd, dd, dd, dd, dd, dd, dd, dd] := rfl
+      0 Captured.body_0.locals =
+      [sNil, sI32 a, sI32 b, sI32 c, sDead, sDead, sDead, sDead, sDead, sDead, sDead, sDead] := rfl
   rw [hInit]
-  -- Statement 0..3: storageLive 4, 5, 6, 7 (no value change).
   have S0 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 0 [nn, sa, sb, sc, dd, dd, dd, dd, dd, dd, dd, dd]) =
-      .step (mkState 0 1 [nn, sa, sb, sc, nn, dd, dd, dd, dd, dd, dd, dd]) := rfl
+      (mkState 0 0 [sNil, sI32 a, sI32 b, sI32 c, sDead, sDead, sDead, sDead, sDead, sDead, sDead, sDead]) =
+      .step (mkState 0 1 [sNil, sI32 a, sI32 b, sI32 c, sNil, sDead, sDead, sDead, sDead, sDead, sDead, sDead]) := rfl
   have S1 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 1 [nn, sa, sb, sc, nn, dd, dd, dd, dd, dd, dd, dd]) =
-      .step (mkState 0 2 [nn, sa, sb, sc, nn, nn, dd, dd, dd, dd, dd, dd]) := rfl
+      (mkState 0 1 [sNil, sI32 a, sI32 b, sI32 c, sNil, sDead, sDead, sDead, sDead, sDead, sDead, sDead]) =
+      .step (mkState 0 2 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sDead, sDead, sDead, sDead, sDead, sDead]) := rfl
   have S2 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 2 [nn, sa, sb, sc, nn, nn, dd, dd, dd, dd, dd, dd]) =
-      .step (mkState 0 3 [nn, sa, sb, sc, nn, nn, nn, dd, dd, dd, dd, dd]) := rfl
+      (mkState 0 2 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sDead, sDead, sDead, sDead, sDead, sDead]) =
+      .step (mkState 0 3 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sDead, sDead, sDead, sDead, sDead]) := rfl
   have S3 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 3 [nn, sa, sb, sc, nn, nn, nn, dd, dd, dd, dd, dd]) =
-      .step (mkState 0 4 [nn, sa, sb, sc, nn, nn, nn, nn, dd, dd, dd, dd]) := rfl
-  -- Statement 4: _7 = copy _1.
-  have S4 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 4 [nn, sa, sb, sc, nn, nn, nn, nn, dd, dd, dd, dd]) =
-      .step (mkState 0 5 [nn, sa, sb, sc, nn, nn, nn, sa, dd, dd, dd, dd]) := by
-    have hW := write_int .i32 true [nn, sa, sb, sc, nn, nn, nn, nn, dd, dd, dd, dd] 7 a ha none
-      [nn, sa, sb, sc, nn, nn, nn, sa, dd, dd, dd, dd] rfl rfl
-    change (match writePlace _ entryMemory 7 (.int .i32 true) (.scalar ⟨.i32, true, a⟩) with
-      | .error k => StepResult.fault k
-      | .ok (ls, m) => StepResult.step ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 5, locals := ls }], callerMem := ⟨[]⟩, mem := m } : State)) = _
-    rw [hW]
-    rfl
-  -- Statement 5: _6 = cast(move _7) as i64.
-  have R5 : evalRvalue
-      [.bool, .int .i32 true, .int .i32 true, .int .i32 true, .int .i64 true, .int .i64 true,
-       .int .i64 true, .int .i32 true, .int .i64 true, .int .i32 true, .int .i64 true, .int .i32 true]
-      [nn, sa, sb, sc, nn, nn, nn, sa, dd, dd, dd, dd] entryMemory (.int .i64 true)
-      (.cast .intToInt (.move ⟨7, []⟩) (.int .i64 true)) =
-      .ok (.scalar ⟨.i64, true, x⟩, [nn, sa, sb, sc, nn, nn, nn, nn, dd, dd, dd, dd], entryMemory) := by
-    unfold evalRvalue
-    change (match evalIntToIntCast (.scalar ⟨.i32, true, a⟩) (.int .i64 true) with
-      | .error k => Except.error k
-      | .ok res => Except.ok (res, [nn, sa, sb, sc, nn, nn, nn, nn, dd, dd, dd, dd], entryMemory)) = _
-    rw [hX]
-  have S5 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 5 [nn, sa, sb, sc, nn, nn, nn, sa, dd, dd, dd, dd]) =
-      .step (mkState 0 6 [nn, sa, sb, sc, nn, nn, sx, nn, dd, dd, dd, dd]) := by
-    have hW := write_int .i64 true [nn, sa, sb, sc, nn, nn, nn, nn, dd, dd, dd, dd] 6 x hXt none
-      [nn, sa, sb, sc, nn, nn, sx, nn, dd, dd, dd, dd] rfl rfl
-    unfold evalStep bodyProg evalStatement activeFrameBody attachCallers
-    dsimp only [Captured.body_0, Trusted.MirSemantics.getElem?, mkState]
-    rw [ite_bool_false (rfl : (!([].isEmpty)) = false)]
-    rw [R5]
-    dsimp only
-    rw [hW]
-  -- Statements 6..8: storageDead 7, storageLive 8, storageLive 9.
+      (mkState 0 3 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sDead, sDead, sDead, sDead, sDead]) =
+      .step (mkState 0 4 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sNil, sDead, sDead, sDead, sDead]) := rfl
+  have S4 := st4 a b c ha
+  have S5 := st5 a b c x hX hXt
   have S6 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 6 [nn, sa, sb, sc, nn, nn, sx, nn, dd, dd, dd, dd]) =
-      .step (mkState 0 7 [nn, sa, sb, sc, nn, nn, sx, dd, dd, dd, dd, dd]) := rfl
+      (mkState 0 6 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sNil, sDead, sDead, sDead, sDead]) =
+      .step (mkState 0 7 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sDead, sDead, sDead, sDead]) := rfl
   have S7 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 7 [nn, sa, sb, sc, nn, nn, sx, dd, dd, dd, dd, dd]) =
-      .step (mkState 0 8 [nn, sa, sb, sc, nn, nn, sx, dd, nn, dd, dd, dd]) := rfl
+      (mkState 0 7 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sDead, sDead, sDead, sDead]) =
+      .step (mkState 0 8 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sDead, sDead, sDead]) := rfl
   have S8 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 8 [nn, sa, sb, sc, nn, nn, sx, dd, nn, dd, dd, dd]) =
-      .step (mkState 0 9 [nn, sa, sb, sc, nn, nn, sx, dd, nn, nn, dd, dd]) := rfl
-  -- Statement 9: _9 = copy _2.
-  have S9 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 9 [nn, sa, sb, sc, nn, nn, sx, dd, nn, nn, dd, dd]) =
-      .step (mkState 0 10 [nn, sa, sb, sc, nn, nn, sx, dd, nn, sb, dd, dd]) := by
-    have hW := write_int .i32 true [nn, sa, sb, sc, nn, nn, sx, dd, nn, nn, dd, dd] 9 b hb none
-      [nn, sa, sb, sc, nn, nn, sx, dd, nn, sb, dd, dd] rfl rfl
-    change (match writePlace _ entryMemory 9 (.int .i32 true) (.scalar ⟨.i32, true, b⟩) with
-      | .error k => StepResult.fault k
-      | .ok (ls, m) => StepResult.step ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 10, locals := ls }], callerMem := ⟨[]⟩, mem := m } : State)) = _
-    rw [hW]
-    rfl
-  -- Statement 10: _8 = cast(move _9) as i64.
-  have R10 : evalRvalue
-      [.bool, .int .i32 true, .int .i32 true, .int .i32 true, .int .i64 true, .int .i64 true,
-       .int .i64 true, .int .i32 true, .int .i64 true, .int .i32 true, .int .i64 true, .int .i32 true]
-      [nn, sa, sb, sc, nn, nn, sx, dd, nn, sb, dd, dd] entryMemory (.int .i64 true)
-      (.cast .intToInt (.move ⟨9, []⟩) (.int .i64 true)) =
-      .ok (.scalar ⟨.i64, true, y⟩, [nn, sa, sb, sc, nn, nn, sx, dd, nn, nn, dd, dd], entryMemory) := by
-    unfold evalRvalue
-    change (match evalIntToIntCast (.scalar ⟨.i32, true, b⟩) (.int .i64 true) with
-      | .error k => Except.error k
-      | .ok res => Except.ok (res, [nn, sa, sb, sc, nn, nn, sx, dd, nn, nn, dd, dd], entryMemory)) = _
-    rw [hY]
-  have S10 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 10 [nn, sa, sb, sc, nn, nn, sx, dd, nn, sb, dd, dd]) =
-      .step (mkState 0 11 [nn, sa, sb, sc, nn, nn, sx, dd, sy, nn, dd, dd]) := by
-    have hW := write_int .i64 true [nn, sa, sb, sc, nn, nn, sx, dd, nn, nn, dd, dd] 8 y hYt none
-      [nn, sa, sb, sc, nn, nn, sx, dd, sy, nn, dd, dd] rfl rfl
-    unfold evalStep bodyProg evalStatement activeFrameBody attachCallers
-    dsimp only [Captured.body_0, Trusted.MirSemantics.getElem?, mkState]
-    rw [ite_bool_false (rfl : (!([].isEmpty)) = false)]
-    rw [R10]
-    dsimp only
-    rw [hW]
-  -- Statement 11: storageDead 9.
+      (mkState 0 8 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sDead, sDead, sDead]) =
+      .step (mkState 0 9 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sNil, sNil, sDead, sDead]) := rfl
+  have S9 := st9 a b c x hb
+  have S10 := st10 a b c x y hY hYt
   have S11 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 11 [nn, sa, sb, sc, nn, nn, sx, dd, sy, nn, dd, dd]) =
-      .step (mkState 0 12 [nn, sa, sb, sc, nn, nn, sx, dd, sy, dd, dd, dd]) := rfl
-  -- Statement 12: _5 = Add(move _6, move _8), with the decoded sum PE.
-  have R12 : evalRvalue
-      [.bool, .int .i32 true, .int .i32 true, .int .i32 true, .int .i64 true, .int .i64 true,
-       .int .i64 true, .int .i32 true, .int .i64 true, .int .i32 true, .int .i64 true, .int .i32 true]
-      [nn, sa, sb, sc, nn, nn, sx, dd, sy, dd, dd, dd] entryMemory (.int .i64 true)
-      (.binaryOp .add (.move ⟨6, []⟩) (.move ⟨8, []⟩)) =
-      .ok (.scalar ⟨.i64, true, truncateBits .i64 (bvOfInt 128
-          (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩))⟩,
-        [nn, sa, sb, sc, nn, nn, nn, dd, nn, dd, dd, dd], entryMemory) := by
-    unfold evalRvalue
-    change (match evalBinOp .add (.scalar ⟨.i64, true, x⟩) (.scalar ⟨.i64, true, y⟩) with
-      | .error k => Except.error k
-      | .ok res => Except.ok (res, [nn, sa, sb, sc, nn, nn, nn, dd, nn, dd, dd, dd], entryMemory)) = _
-    rw [evalBinOp_add_eq .i64 true x y, hXd, hYd]
-  have S12 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 12 [nn, sa, sb, sc, nn, nn, sx, dd, sy, dd, dd, dd]) =
-      .step (mkState 0 13 [nn, sa, sb, sc, nn,
-        .immediate (some (.scalar ⟨.i64, true, truncateBits .i64 (bvOfInt 128
-          (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩))⟩)),
-        nn, dd, nn, dd, dd, dd]) := by
-    have hW := write_int .i64 true [nn, sa, sb, sc, nn, nn, nn, dd, nn, dd, dd, dd] 5
-      (truncateBits .i64 (bvOfInt 128 (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩)))
-      (truncateBits_idem .i64 _) none
-      [nn, sa, sb, sc, nn,
-        .immediate (some (.scalar ⟨.i64, true, truncateBits .i64 (bvOfInt 128
-          (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩))⟩)),
-        nn, dd, nn, dd, dd, dd] rfl rfl
-    unfold evalStep bodyProg evalStatement activeFrameBody attachCallers
-    dsimp only [Captured.body_0, Trusted.MirSemantics.getElem?, mkState]
-    rw [ite_bool_false (rfl : (!([].isEmpty)) = false)]
-    rw [R12]
-    dsimp only
-    rw [hW]
-  -- Shared slot values after the decoded sums.
-  let sP : LocalSlot := .immediate (some (.scalar ⟨.i64, true, truncateBits .i64 (bvOfInt 128
-    (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩))⟩))
-  let sQ : LocalSlot := .immediate (some (.scalar ⟨.i64, true, truncateBits .i64 (bvOfInt 128
-    (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩))⟩))
-  let sr : LocalSlot := .immediate (some (.bool (decide (decodeScalar ⟨.i32, true, a⟩ +
-    decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647))))
-  -- Statements 13..16: storageDead 8, storageDead 6, storageLive 10, storageLive 11.
+      (mkState 0 11 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sI64 y, sNil, sDead, sDead]) =
+      .step (mkState 0 12 [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sI64 y, sDead, sDead, sDead]) := rfl
+  have S12 := st12 a b c x y hXd hYd
   have S13 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 13 [nn, sa, sb, sc, nn, sP, nn, dd, nn, dd, dd, dd]) =
-      .step (mkState 0 14 [nn, sa, sb, sc, nn, sP, nn, dd, dd, dd, dd, dd]) := rfl
+      (mkState 0 13 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sNil, sDead, sNil, sDead, sDead, sDead]) =
+      .step (mkState 0 14 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sNil, sDead, sDead, sDead, sDead, sDead]) := rfl
   have S14 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 14 [nn, sa, sb, sc, nn, sP, nn, dd, dd, dd, dd, dd]) =
-      .step (mkState 0 15 [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, dd, dd]) := rfl
+      (mkState 0 14 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sNil, sDead, sDead, sDead, sDead, sDead]) =
+      .step (mkState 0 15 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sDead, sDead]) := rfl
   have S15 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 15 [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, dd, dd]) =
-      .step (mkState 0 16 [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, nn, dd]) := rfl
+      (mkState 0 15 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sDead, sDead]) =
+      .step (mkState 0 16 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sDead]) := rfl
   have S16 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 16 [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, nn, dd]) =
-      .step (mkState 0 17 [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, nn, nn]) := rfl
-  -- Statement 17: _11 = copy _3.
-  have S17 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 17 [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, nn, nn]) =
-      .step (mkState 0 18 [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, nn, sc]) := by
-    have hW := write_int .i32 true [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, nn, nn] 11 c hc none
-      [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, nn, sc] rfl rfl
-    change (match writePlace _ entryMemory 11 (.int .i32 true) (.scalar ⟨.i32, true, c⟩) with
-      | .error k => StepResult.fault k
-      | .ok (ls, m) => StepResult.step ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 18, locals := ls }], callerMem := ⟨[]⟩, mem := m } : State)) = _
-    rw [hW]
-    rfl
-  -- Statement 18: _10 = cast(move _11) as i64.
-  have R18 : evalRvalue
-      [.bool, .int .i32 true, .int .i32 true, .int .i32 true, .int .i64 true, .int .i64 true,
-       .int .i64 true, .int .i32 true, .int .i64 true, .int .i32 true, .int .i64 true, .int .i32 true]
-      [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, nn, sc] entryMemory (.int .i64 true)
-      (.cast .intToInt (.move ⟨11, []⟩) (.int .i64 true)) =
-      .ok (.scalar ⟨.i64, true, z⟩, [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, nn, nn], entryMemory) := by
-    unfold evalRvalue
-    change (match evalIntToIntCast (.scalar ⟨.i32, true, c⟩) (.int .i64 true) with
-      | .error k => Except.error k
-      | .ok res => Except.ok (res, [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, nn, nn], entryMemory)) = _
-    rw [hZ]
-  have S18 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 18 [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, nn, sc]) =
-      .step (mkState 0 19 [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, sz, nn]) := by
-    have hW := write_int .i64 true [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, nn, nn] 10 z hZt none
-      [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, sz, nn] rfl rfl
-    unfold evalStep bodyProg evalStatement activeFrameBody attachCallers
-    dsimp only [Captured.body_0, Trusted.MirSemantics.getElem?, mkState]
-    rw [ite_bool_false (rfl : (!([].isEmpty)) = false)]
-    rw [R18]
-    dsimp only
-    rw [hW]
-  -- Statement 19: storageDead 11.
+      (mkState 0 16 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sDead]) =
+      .step (mkState 0 17 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sNil, sNil]) := rfl
+  have S17 := st17 a b c hc
+  have S18 := st18 a b c z hZ hZt
   have S19 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 19 [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, sz, nn]) =
-      .step (mkState 0 20 [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, sz, dd]) := rfl
-  -- Statement 20: _4 = Add(move _5, move _10), with the decoded total.
-  have R20 : evalRvalue
-      [.bool, .int .i32 true, .int .i32 true, .int .i32 true, .int .i64 true, .int .i64 true,
-       .int .i64 true, .int .i32 true, .int .i64 true, .int .i32 true, .int .i64 true, .int .i32 true]
-      [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, sz, dd] entryMemory (.int .i64 true)
-      (.binaryOp .add (.move ⟨5, []⟩) (.move ⟨10, []⟩)) =
-      .ok (.scalar ⟨.i64, true, truncateBits .i64 (bvOfInt 128
-          (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩))⟩,
-        [nn, sa, sb, sc, nn, nn, dd, dd, dd, dd, nn, dd], entryMemory) := by
-    unfold evalRvalue
-    change (match evalBinOp .add (.scalar ⟨.i64, true, truncateBits .i64 (bvOfInt 128
-        (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩))⟩) (.scalar ⟨.i64, true, z⟩) with
-      | .error k => Except.error k
-      | .ok res => Except.ok (res, [nn, sa, sb, sc, nn, nn, dd, dd, dd, dd, nn, dd], entryMemory)) = _
-    rw [evalBinOp_add_eq .i64 true _ z, hPd, hZd]
-  have S20 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 20 [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, sz, dd]) =
-      .step (mkState 0 21 [nn, sa, sb, sc, sQ, nn, dd, dd, dd, dd, nn, dd]) := by
-    have hW := write_int .i64 true [nn, sa, sb, sc, nn, nn, dd, dd, dd, dd, nn, dd] 4
-      (truncateBits .i64 (bvOfInt 128
-        (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩)))
-      (truncateBits_idem .i64 _) none
-      [nn, sa, sb, sc, sQ, nn, dd, dd, dd, dd, nn, dd] rfl rfl
-    unfold evalStep bodyProg evalStatement activeFrameBody attachCallers
-    dsimp only [Captured.body_0, Trusted.MirSemantics.getElem?, mkState]
-    rw [ite_bool_false (rfl : (!([].isEmpty)) = false)]
-    rw [R20]
-    dsimp only
-    rw [hW]
-  -- Statements 21, 22: storageDead 10, storageDead 5.
+      (mkState 0 19 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sI64 z, sNil]) =
+      .step (mkState 0 20 [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sI64 z, sDead]) := rfl
+  have S20 := st20 a b c z hPd hZd
   have S21 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 21 [nn, sa, sb, sc, sQ, nn, dd, dd, dd, dd, nn, dd]) =
-      .step (mkState 0 22 [nn, sa, sb, sc, sQ, nn, dd, dd, dd, dd, dd, dd]) := rfl
+      (mkState 0 21 [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sNil, sDead, sDead, sDead, sDead, sNil, sDead]) =
+      .step (mkState 0 22 [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sNil, sDead, sDead, sDead, sDead, sDead, sDead]) := rfl
   have S22 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 22 [nn, sa, sb, sc, sQ, nn, dd, dd, dd, dd, dd, dd]) =
-      .step (mkState 0 23 [nn, sa, sb, sc, sQ, dd, dd, dd, dd, dd, dd, dd]) := rfl
-  -- Statement 23: _0 = Le(move _4, const 2147483647).
-  have R23 : evalRvalue
-      [.bool, .int .i32 true, .int .i32 true, .int .i32 true, .int .i64 true, .int .i64 true,
-       .int .i64 true, .int .i32 true, .int .i64 true, .int .i32 true, .int .i64 true, .int .i32 true]
-      [nn, sa, sb, sc, sQ, dd, dd, dd, dd, dd, dd, dd] entryMemory .bool
-      (.binaryOp .le (.move ⟨4, []⟩)
-        (.constant (ConstOperand.mk (.int .i64 true) (ConstLit.scalar (BitVec.ofNat 128 2147483647))))) =
-      .ok (.bool (decide (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ +
-        decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647)),
-        [nn, sa, sb, sc, nn, dd, dd, dd, dd, dd, dd, dd], entryMemory) := by
-    unfold evalRvalue
-    change (match evalBinOp .le (.scalar ⟨.i64, true, truncateBits .i64 (bvOfInt 128
-        (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩))⟩)
-        (.scalar ⟨.i64, true, truncateBits .i64 (BitVec.ofNat 128 2147483647)⟩) with
-      | .error k => Except.error k
-      | .ok res => Except.ok (res, [nn, sa, sb, sc, nn, dd, dd, dd, dd, dd, dd, dd], entryMemory)) = _
-    rw [(evalBinOp_cmp_eq .i64 true _ _).2.2.2.1, hQd, hCd]
-  have S23 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 23 [nn, sa, sb, sc, sQ, dd, dd, dd, dd, dd, dd, dd]) =
-      .step (mkState 0 24 [sr, sa, sb, sc, nn, dd, dd, dd, dd, dd, dd, dd]) := by
-    have hW := write_bool [nn, sa, sb, sc, nn, dd, dd, dd, dd, dd, dd, dd] 0 (decide
-        (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ +
-          decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647))
-      [sr, sa, sb, sc, nn, dd, dd, dd, dd, dd, dd, dd] none rfl rfl
-    unfold evalStep bodyProg evalStatement activeFrameBody attachCallers
-    dsimp only [Captured.body_0, Trusted.MirSemantics.getElem?, mkState]
-    rw [ite_bool_false (rfl : (!([].isEmpty)) = false)]
-    rw [R23]
-    dsimp only
-    rw [hW]
-  -- Statement 24: storageDead 4, then the return terminator.
+      (mkState 0 22 [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sNil, sDead, sDead, sDead, sDead, sDead, sDead]) =
+      .step (mkState 0 23 [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sDead, sDead, sDead, sDead, sDead, sDead, sDead]) := rfl
+  have S23 := st23 a b c hQd (const_dec)
   have S24 : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 24 [sr, sa, sb, sc, nn, dd, dd, dd, dd, dd, dd, dd]) =
-      .step (mkState 0 25 [sr, sa, sb, sc, dd, dd, dd, dd, dd, dd, dd, dd]) := rfl
+      (mkState 0 24 [sBool (decide (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ +
+          decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647)), sI32 a, sI32 b, sI32 c, sNil, sDead, sDead, sDead,
+        sDead, sDead, sDead, sDead]) =
+      .step (mkState 0 25 [sBool (decide (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ +
+          decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647)), sI32 a, sI32 b, sI32 c, sDead, sDead, sDead, sDead,
+        sDead, sDead, sDead, sDead]) := rfl
   have SRet : evalStep (bodyProg Captured.body_0) 0
-      (mkState 0 25 [sr, sa, sb, sc, dd, dd, dd, dd, dd, dd, dd, dd]) =
+      (mkState 0 25 [sBool (decide (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ +
+          decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647)), sI32 a, sI32 b, sI32 c, sDead, sDead, sDead, sDead,
+        sDead, sDead, sDead, sDead]) =
       .done (.returned ⟨.bool (decide (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ +
         decodeScalar ⟨.i32, true, c⟩ ≤ 2147483647)), ⟨[]⟩⟩) := rfl
   exact .next S0 (.next S1 (.next S2 (.next S3 (.next S4 (.next S5 (.next S6 (.next S7
