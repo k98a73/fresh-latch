@@ -18,7 +18,9 @@ open Trusted.MirAst Trusted.MirSemantics Anneal.MirWp
 -- Run `cargo anneal skill --example` or `cargo anneal init --standalone`
 -- to inspect a complete worked proof.
 public theorem verify : Expected.claim := by
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_, True.intro⟩
-  exact ?_
+  -- The two `?_` goals below are the real proof obligations (BodyVerified for the one
+  -- captured body, and the Behavior property). They are intentionally left open here:
+  -- the proof has not been written or checked yet.
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩
 
 end Proof
