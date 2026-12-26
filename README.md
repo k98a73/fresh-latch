@@ -60,7 +60,7 @@ API の一覧とリクエストの詳細は [API リファレンス](docs/api.md
 | フレームワーク | [laravel-rust](https://crates.io/crates/laravel-rust)（Laravel の考え方を Rust で使うためのフレームワーク） |
 | データベース | PostgreSQL（開発時は Supabase CLI のネイティブ実行を利用） |
 | 実行環境 | Google Cloud Run（サービスとジョブ）、Cloud Scheduler、Secret Manager |
-| CI/CD | GitHub Actions、Artifact Registry |
+| CI/CD | GitHub Actions（clippy、cargo-deny を含む）、Artifact Registry |
 | 検証 | Rust のテスト、k6（負荷試験）、TLA+（並行処理のモデル検査）、Anneal（Rust 関数の形式検証の試作） |
 
 選定の経緯は [設計ドキュメント](docs/design.md) と [ADR](docs/adr/) にまとめています。
@@ -72,6 +72,7 @@ API の一覧とリクエストの詳細は [API リファレンス](docs/api.md
 - **注文はすべて確保するか、1 つも確保しないか**: 1 件でも在庫が足りない商品があれば、トランザクション全体をロールバックします。
 - **決済の失敗時に在庫をすぐ戻す**: 決済に失敗した注文は `failed` になり、在庫は同じトランザクションで戻ります。（[ADR-0002](docs/adr/0002-failed-payment-releases-hold.md)）
 - **注文の参照で購入履歴を漏らさない**: 注文は ID とメールアドレスの両方が一致したときだけ参照できます。メールアドレスだけでは一覧を取得できません。（[ADR-0003](docs/adr/0003-guest-checkout-order-lookup.md)）
+- **本番コードの禁止事項を CI で強制する**: 自作クレートの本番コードでは `unwrap`・`expect`・`unsafe` を lint で禁止し、違反は CI の clippy で失敗させます（テストでは許可）。依存クレートの脆弱性、ライセンス、取得元は cargo-deny（[deny.toml](deny.toml)）で検査します。パニックによる予期しない停止や、方針に合わない依存の混入を、レビューに頼らずマージ前に防ぐためです。
 
 ## 検証
 
