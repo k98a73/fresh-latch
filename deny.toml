@@ -1,0 +1,41 @@
+# cargo-deny policy. Run locally with `cargo deny check`; CI runs the same check.
+# Do not add advisory ignores or license exceptions without a written reason next to them.
+
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+# Only licenses that the current dependency graph actually uses are allowed.
+# Add a license here only after `cargo deny check licenses` reports it for a new dependency.
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+    "0BSD",
+]
+confidence-threshold = 0.93
+
+# Apache-2.0 WITH LLVM-exception is only a license exception, so it must be allowed per crate.
+[[licenses.exceptions]]
+allow = ["Apache-2.0 WITH LLVM-exception"]
+crate = "winx"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
