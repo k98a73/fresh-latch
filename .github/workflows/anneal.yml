@@ -85,6 +85,7 @@ jobs:
               run: |
                   cargo anneal verify \
                     --request verification/anneal/request.json \
+                    --verbose \
                     --artifacts "$RUNNER_TEMP/anneal-artifacts"
 
             - name: Upload Anneal artifacts
