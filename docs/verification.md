@@ -1,0 +1,76 @@
+# 検証
+
+fresh-latch は、在庫の不変条件（[設計](design.md) を参照）を、複数の方法で確かめています。この文書は、各方法で何を確認しているか、何を確認していないかを示します。
+
+## 確認の一覧
+
+| 方法 | 確認すること | 実行の場所 | 状態 |
+| --- | --- | --- | --- |
+| Rust の自動テスト | API の振る舞い、並行注文での超過販売の有無 | ローカル、GitHub Actions（PostgreSQL） | CI で実行 |
+| k6 負荷試験 | デプロイ済み環境で、注文から決済までの流れと在庫の不変条件 | 手動（Cloud Run 環境に対して実行） | 手順あり。結果は記録していない |
+| TLA+ モデル検査 | 在庫の加算上限（`NoDatabaseOverflow`、`ReleaseFits`）の並行処理での性質 | 手動（Java と TLA+ ツールが必要） | 手順あり |
+| Anneal 形式検証 | 在庫の加算上限の判定関数が、Lean の仕様どおりか | GitHub Actions（Linux のみ） | CI の Anneal ジョブは成功（receipt は未確認） |
+
+## 1. Rust の自動テスト
+
+`tests/` に HTTP のテストがあります。テストは実際の PostgreSQL のテスト用データベースを使い、データベースをモックしません。（手順は [セットアップ](setup.md) を参照）
+
+主なテストは次のとおりです。
+
+- 注文：正常系、数量の境界（上限ちょうど、上限超過、0 以下）、入力の型・形式の不正、メールアドレスの検証、重複する商品、50 件超の明細
+- 複数商品の注文：一部の商品が不足したときに、ほかの商品の在庫が戻ること（ロールバック）
+- 並行性：同じ在庫へ複数の注文を同時に入れても、在庫を超えて確保されないこと（`concurrent_checkouts_never_oversell_the_stock`）、複数商品の注文でも同じことが成り立つこと（`concurrent_multi_product_checkouts_never_oversell_or_partially_hold`）
+- 注文の参照：ID とメールアドレスが一致する場合と、一致しない場合の応答が同じであること
+- 期限切れ：期限切れの注文が `expired` になり在庫が戻ること、同じ注文の在庫が 2 回戻らないこと
+- 管理 API：API キーがない場合や一致しない場合に 401 を返すこと
+
+並行性のテストは、`#[laravel::test(app = support::race_app)]` と [tests/support/mod.rs](../tests/support/mod.rs) の `contend` を使います。テスト全体が 1 つのデータベース接続を使う通常の設定では、並行するリクエストが同じ行を競わないため、この設定を使っています。
+
+## 2. k6 による負荷試験
+
+[k6/checkout-load.js](../k6/checkout-load.js) は、商品一覧から注文作成、決済までを再現します。シナリオは次の 4 つです。
+
+- `single`：1 商品への同時注文（在庫が尽きた後の 409 を含む）
+- `multi`：2 商品の注文で、一部が不足するときのロールバック
+- 未決済の注文（`ABANDON_RATE=1`）：期限切れの解放と、在庫の再引当
+- `mixed`：段階的な負荷（1,000、2,500、5,000 の同時購入者）
+
+各段階の後、[k6/verify-invariant.sql](../k6/verify-invariant.sql) で商品ごとに不変条件を確かめます。判定基準は、`stock_non_negative` が真であること、`balanced` が真であること（初期在庫と投入数の合計が、販売可能数と確保中・確定済みの数量の合計に等しい）、`orders_without_items` が 0 であることです。`ledger` に書いた `product_id` が商品として存在しない場合、その行の `stock` は空（NULL）になり、`stock_non_negative` と `balanced` は偽になります。記入ミスもこの判定で失敗します。
+
+詳しい手順と記録の項目は [k6/README.md](../k6/README.md) にあります。
+
+### 確認できていないこと
+
+- リポジトリには、負荷試験の実行結果（レスポンス時間、エラー率、DB 接続数）は含めていません。
+- 手順の p(95) のしきい値（1,000 ms）と、エラー率のしきい値（1%）は暫定値です。
+- 本番環境の性能について、数値で保証するものではありません。
+
+## 3. TLA+ によるモデル検査
+
+[.agents/skills/verify-stock-addition-formally](../.agents/skills/verify-stock-addition-formally/SKILL.md) に、在庫の加算を並行に行うときのモデル（TLA+）があります。TLC 1.7.4 で実行すると、`NoDatabaseOverflow` と `ReleaseFits` の 2 つの性質を確かめます。このスキルの記述では、正常に終わったときの探索状態は 25 個です。
+
+このモデルが確かめるのは、在庫の加算に関する上限の性質です。注文の確保や決済の全体を確かめるものではありません。
+
+## 4. Anneal による形式検証（試作）
+
+[verification/anneal/](../verification/anneal/) に、在庫の加算上限を判定する Rust 関数 `stock_addition_fits` の仕様（`proof/Spec.lean`）を置いています。Anneal は、この Rust 関数が仕様を満たすことを検証するツールです。
+
+現状の注意点は次のとおりです。
+
+- `proof/Proof.lean` に、`stock_addition_fits` の証明（`verify` 定理）を書いています。PR の head では [Anneal ワークフロー](../.github/workflows/anneal.yml) の `Verify Stock Addition model` ジョブが成功し、ログの検証カードに `VERIFIED (SCOPED)` と `0 sorry` が出ました。人が確認できる根拠は、このログの検証カードです。
+- Anneal は Stage 0 ALPHA（experimental）です。検証カードは、MIR の意味論が experimental（pointer-free）であることを CAVEAT として報告しています。
+- 信頼の前提（TCB）は 4 件です。コンパイラの取り込みが正しいこと、experimental な MIR 意味論、Lean カーネルと採用済みの基盤、コンパイラと検証環境が壊れていないことです。検証カードの Deferred は 2 項目で、レビュー面の完全な報告と、ソースからデプロイ済みバイナリへの対応です。
+- この検証は、`stock_addition_fits` という純粋な関数だけを対象にしています。HTTP ハンドラーの SQL、PostgreSQL の `products.stock` の型、並行処理は対象外です。
+- Anneal のツールチェーンは x86-64 Linux（glibc）だけで動きます。macOS では実行できません。
+- 検証用のクレートは、アプリケーションのワークスペースに含まれていません。ルートの `cargo test` には含まれません。
+- 単体テストは `cd verification/anneal && cargo test` で実行できます。
+
+そのため、この検証を「証明済み」とは書きません。言えるのは、alpha 版の Anneal が `stock_addition_fits` を `proof/Spec.lean` の仕様どおりと CI で機械検査した、という範囲までです。対象は上記の純粋関数だけで、本番の証明ではありません。
+
+## 確認していないこと
+
+- 本番の性能値（レスポンス時間や同時処理数の上限）
+- 負荷試験の結果を使った、同時購入者 5,000 人での動作
+- Anneal の receipt の人による確認（CI の Anneal ジョブは成功。receipt は未確認）
+- 注文の確保や決済の全体を対象にした形式検証
+- 実際の決済やメール配信（これらはモックで、対象外）

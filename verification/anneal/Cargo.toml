@@ -1,0 +1,13 @@
+[package]
+name = "stock-addition-model"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Standalone model for Anneal. Not a member of the fresh-latch application workspace
+# (the root Cargo.toml has no [workspace]), and it has no dependencies.
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]

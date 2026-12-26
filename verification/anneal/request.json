@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "compilation": {
+    "source_root": "src",
+    "crate_root": "lib.rs",
+    "crate_name": "stock_addition_model",
+    "source_files": ["lib.rs"]
+  },
+  "scope": { "kind": "selected_unit", "roots": ["stock_addition_fits"] },
+  "proof": {
+    "source_root": "proof",
+    "sources": [
+      { "module": "Spec", "path": "Spec.lean", "role": "specification" },
+      { "module": "Proof", "path": "Proof.lean", "role": "proof" }
+    ]
+  }
+}

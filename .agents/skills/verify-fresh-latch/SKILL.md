@@ -9,7 +9,7 @@ Run from the repository root. Read [the feature map](features/README.md) and the
 
 ## Launch
 
-Use Bash with Cargo, PostgreSQL server and client binaries (`initdb`, `pg_ctl`, `psql`), curl, jq, openssl, and lsof on PATH. On a Mac with the README's native Supabase runtime already prepared, the PostgreSQL tools are also available in the cached distribution under `~/.supabase/cache/stack/slim-services/postgres/`. Find its `bin/pg_ctl` and put the containing `bin` directory on PATH. This procedure starts a standalone PostgreSQL cluster for each run.
+Use Bash with Cargo, PostgreSQL server and client binaries (`initdb`, `pg_ctl`, `psql`), curl, jq, openssl, and lsof on PATH. On a Mac with the native Supabase runtime from [docs/setup.md](../../../docs/setup.md) already prepared, the PostgreSQL tools are also available in the cached distribution under `~/.supabase/cache/stack/slim-services/postgres/`. Find its `bin/pg_ctl` and put the containing `bin` directory on PATH. This procedure starts a standalone PostgreSQL cluster for each run.
 
 Run the blocks in one Bash process, preferably as a script so any failed assertion triggers cleanup. Use an empty cluster per feature. If either port is occupied, select two free ports by setting `VERIFY_HTTP_PORT` and `VERIFY_DB_PORT` before launch. Keep the ports and scratch directories distinct for concurrent runs.
 

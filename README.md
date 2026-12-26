@@ -1,128 +1,87 @@
 # fresh-latch
-注文が同時に入っても、在庫を超えて販売することを防ぐ食品注文APIです。
 
-Claude Code で設計・実装・検証を進めるときは、リポジトリに同梱した [pstack の使い方](.agents/pstack/README.md) を参照してください。
+注文が同時に入っても、在庫を超えて販売しない先着順の食品販売 API です。
 
-## ローカルでデータベースを使う
+在庫の数量（確保中の数量と確定済みの数量の合計）が、投入した在庫数を超えないことを、テストと負荷試験で確かめられるように作っています。
 
-fresh-latch は、商品や在庫のデータを PostgreSQL に保存します。開発中は Supabase CLI（コマンドで Supabase を操作するツール）で、自分のPCに PostgreSQL を起動します。この方法は「ネイティブ実行」と呼ばれ、Docker なしで使えます。開発用とテスト用のデータベースは、同じ PostgreSQL の中で分けて使います。
+## 解決する課題
 
-以下は Apple Silicon の Mac（macOS 14 以降）向けの手順です。実験機能を使う構成で、Supabase CLI 3.5.0 と PostgreSQL 17.12 で動作を確認しています。Linux の対応条件も公式ガイドで確認できます。 [Supabase 公式ガイド](https://supabase.com/docs/guides/local-development/docker-and-native-runtimes)
+先着順で数量が限られた商品を売ると、同じ在庫を複数の注文が同時に引き当てて、在庫より多く売れてしまうことがあります（超過販売）。fresh-latch は、次の不変条件を守ることを目的にしています。
 
-### 1. 初回に Supabase CLI を入れる
+> 確保中（pending）の数量と確定済み（confirmed）の数量の合計は、投入した在庫を超えない
 
-Homebrew を使ってインストールします。
+設計の詳細は [設計ドキュメント](docs/design.md) を、検証の範囲は [検証ドキュメント](docs/verification.md) を参照してください。
 
-```sh
-brew install supabase/tap/supabase
-```
+## 主な機能
 
-### 2. データベースを起動する
+- **商品一覧**: 販売中の商品と、残りの販売可能数を取得する（`GET /products`）
+- **注文と在庫の確保**: メールアドレスだけで注文できる。注文すると、在庫を 15 分間確保する（`POST /orders`）
+- **注文の参照**: 注文 ID とメールアドレスが一致したときだけ注文内容を返す（`GET /orders/{order_id}`）
+- **モック決済**: 成功か失敗かを指定して決済結果を記録する。成功時は注文を確定し、失敗時は在庫を戻す（`POST /orders/{order_id}/payment`）
+- **期限切れの確保の解放**: 未決済の注文の在庫を、期限後に自動で戻す（`POST /internal/expired-holds/release`、Cloud Scheduler から毎分呼び出し）
+- **管理 API**: 商品の登録、在庫の追加、商品一覧の取得（API キーで保護）
 
-ターミナルで fresh-latch のフォルダ（`Cargo.toml` がある場所）を開き、次を実行します。初回は PostgreSQL のダウンロードに時間がかかります。
+API の一覧とリクエストの詳細は [API リファレンス](docs/api.md) と [OpenAPI 仕様](openapi.yaml) にまとめています。
 
-```sh
-supabase start --runtime native --preparation on-demand
-supabase status --env --output-format text
-```
+## 技術スタック
 
-表示された `DB_URL` の値が、アプリからデータベースにつなぐための接続先です。接続先に含まれるポート番号（`127.0.0.1:` の後ろの数字）は Supabase が割り当てます。自分の端末に表示された値を使ってください。
-
-### 3. 初回に開発用の接続先を設定する
-
-`.env` はアプリの設定ファイルです。まだなければ `cp .env.example .env` で作ります。`.env` を開き、`DB_CONNECTION=postgres` と `DATABASE_URL` を設定します。`DATABASE_URL=` の右側には、手順2で確認した `DB_URL` の値を入れます。
-
-公開環境では `APP_DEBUG=false` を設定します。詳細なエラー応答が必要な場合は、ローカル開発時に限り `.env` で `APP_DEBUG=true` を設定できます。
-
-`.env` の `APP_KEY` が空なら、`cargo run -- key:generate` でアプリ用の暗号化キーを作ります。その後、次のコマンドで開発用データベースに必要なテーブルを作ります。
-
-```sh
-cargo run -- migrate
-```
-
-### 4. テストを使う前に専用の接続先を設定する
-
-テストはデータを書き換えるので、普段の開発データと分けます。テスト用のデータベースは、ローカルの Supabase 環境ごとに一度だけ作成します。
-
-```sh
-supabase db query 'CREATE DATABASE fresh_latch_test;'
-```
-
-`.env.testing` を作り、`DB_CONNECTION=postgres` と `DATABASE_URL` を設定します。接続先は `.env` と同じ値を使い、末尾の `/postgres` だけを `/fresh_latch_test` に変えます。`cargo test` はこのテスト用の設定を読み込みます。
-
-### 普段の使い方
-
-| やりたいこと | コマンド |
+| 分類 | 採用技術 |
 | --- | --- |
-| Mac の再起動後などにデータベースを起動する | `supabase start --runtime native --preparation on-demand` |
-| アプリを起動する | `cargo run` |
-| テーブル定義の変更を開発用データベースに反映する | `cargo run -- migrate` |
-| テストを実行する | `cargo test` |
-| データを残したままデータベースを止める | `supabase stop` |
+| 言語 | Rust（edition 2024） |
+| フレームワーク | [laravel-rust](https://crates.io/crates/laravel-rust)（Laravel の考え方を Rust で使うためのフレームワーク） |
+| データベース | PostgreSQL（開発時は Supabase CLI のネイティブ実行を利用） |
+| 実行環境 | Google Cloud Run（サービスとジョブ）、Cloud Scheduler、Secret Manager |
+| CI/CD | GitHub Actions、Artifact Registry |
+| 検証 | Rust のテスト、k6（負荷試験）、TLA+（並行処理のモデル検査）、Anneal（Rust 関数の形式検証の試作） |
 
-期限切れの仮押さえを解放するコマンド `cargo run -- orders:release-expired-holds` は、1回の実行で最大100件まで解放します。実行時に「More expired orders may remain.」の警告が出なくなるまで、コマンドを繰り返し実行してください。
+選定の経緯は [設計ドキュメント](docs/design.md) と [ADR](docs/adr/) にまとめています。
 
-## 開発時のチェック
+## 設計の工夫
 
-リポジトリをクローンしたら、Rust のチェックに使うツールと Betterleaks 1.10.1 をインストールし、Git フックを有効にします。Git フックは、コミットやプッシュの前にチェックを自動で実行する仕組みです。この設定はクローンごとに一度行います。
+- **条件付き UPDATE で在庫を確保する**: 在庫の確認と減算を 1 つの `UPDATE` 文で行い、並行する注文が同じ在庫を二重に引き当てないようにしています。（[ADR-0001](docs/adr/0001-conditional-update-stock-allocation.md)）
+- **商品 ID の昇順で更新する**: 複数商品の注文では、商品の行を ID の昇順に更新します。ロックの取得順をそろえ、デッドロックを防いでいます。（[ADR-0001](docs/adr/0001-conditional-update-stock-allocation.md)）
+- **注文はすべて確保するか、1 つも確保しないか**: 1 件でも在庫が足りない商品があれば、トランザクション全体をロールバックします。
+- **決済の失敗時に在庫をすぐ戻す**: 決済に失敗した注文は `failed` になり、在庫は同じトランザクションで戻ります。（[ADR-0002](docs/adr/0002-failed-payment-releases-hold.md)）
+- **注文の参照で購入履歴を漏らさない**: 注文は ID とメールアドレスの両方が一致したときだけ参照できます。メールアドレスだけでは一覧を取得できません。（[ADR-0003](docs/adr/0003-guest-checkout-order-lookup.md)）
 
-`go install` には Go 1.26 以降が必要です。Go がコマンドをインストールするフォルダを `PATH` に追加しておくと、ターミナルから `betterleaks` を実行できます。
+## 検証
 
-```sh
-rustup component add rustfmt clippy
-go install github.com/betterleaks/betterleaks@v1.10.1
-git config --local core.hooksPath .githooks
-```
+- **自動テスト**: 注文・決済・期限切れ・管理 API の HTTP テストに加え、同じ在庫へ並行に注文する競合テストを実行します。PostgreSQL の実データベースを使います。
+- **負荷試験（k6）**: デプロイ済みの環境に対して、注文から決済までの流れを再現し、在庫の不変条件を SQL で確かめる手順を用意しています。（[k6 の手順](k6/README.md)）
+- **形式的な検証**: TLA+ で並行処理の在庫加算モデルを検査し、Anneal で Rust 関数の仕様を検証する試みを置いています。Anneal（alpha 版）による機械検査は CI の Anneal ジョブで成功しています。対象は純粋関数 1 つだけで、「証明済み」とはしていません。
 
-- `cargo fmt` で Rust コードの書式を整えます。コミット前の `pre-commit` は、書式と、コミットに含める変更の余分な空白などを確認します。Betterleaks で、変更に秘密情報が含まれていないかも調べます。
-- プッシュ前の `pre-push` は、手元のコードに `cargo clippy --all-targets -- -D warnings` を実行します。Betterleaks で、プッシュするブランチやタグからたどれるコミット履歴も調べます。
-- GitHub の Push Protection は、対応する秘密情報を含むプッシュを受理する前にブロックします。
-- GitHub Actions は、rustfmt と Clippy のチェック、PostgreSQL を使ったテストを実行します。プルリクエストでは、Betterleaks がベースブランチに含まれていないコミットを検査し、見つけた秘密情報の値を伏せて報告します。
+何を確認でき、何を確認できていないかは [検証ドキュメント](docs/verification.md) に正確に書いています。
 
-## Cloud Run へのデプロイ
+## システム構成図
 
-PR と `main` への push で CI の `Rust` ジョブが実行されます。PR がないブランチで CI を動かすときは、Actions タブの **Run workflow** から手動で実行します。GitHub の `main` に対するブランチ保護で **Require status checks to pass before merging** を有効にし、GitHub Actions の `Rust` を必須にすると、fmt・Clippy・テストのいずれかが失敗した PR のマージを止められます。[GitHub のブランチ保護](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
+本番環境の実行時構成と、GitHub Actions から Google Cloud へのデプロイ（CI/CD）の流れを図にまとめています。編集元は draw.io 形式の [docs/architecture/fresh-latch.drawio](docs/architecture/fresh-latch.drawio) です（[app.diagrams.net](https://app.diagrams.net/) で開けます）。
 
-`main` への push では、`Rust` ジョブと並列にコンテナをビルドして Artifact Registry に push します。両方が成功すると、そのイメージで Cloud Run Job `fresh-latch-migrate` を実行し、マイグレーションが成功した後に公開サービス `fresh-latch` を更新します。Cloud Run は起動時に `/up` を確認し、GitHub Actions もデプロイ後に `APP_URL` に対して `/up` が HTTP 200 を返すことを確認します。Cloud Scheduler の呼び出し先も `APP_URL` を使います。
+### 実行時の構成
 
-### 初回設定
+![fresh-latch の実行時の構成図。Cloud Run サービス、Cloud Run ジョブ、Secret Manager、Cloud Scheduler、Cloud Monitoring、Supabase PostgreSQL の関係を示す](docs/architecture/fresh-latch-runtime.png)
 
-1. Google Cloud プロジェクトで Cloud Run、Artifact Registry、Secret Manager、Cloud Scheduler、IAM、Security Token Service、Service Account Credentials の API を有効にします。同じプロジェクトとリージョンに Artifact Registry の Docker リポジトリを作成します。
-2. GitHub Actions 用と Cloud Run の実行用にサービスアカウントを作成します。GitHub Actions 用には対象リポジトリの Artifact Registry Writer、プロジェクトの Cloud Run Admin と Cloud Scheduler Admin、Cloud Run 実行用アカウントに対する Service Account User を付与します。さらに、デプロイ時にスケジューラー用のキーを読むため、後述の `fresh-latch-scheduler-key` に対して GitHub Actions 用アカウントの Secret Accessor を付与します。Workload Identity Federation の GitHub Provider は対象リポジトリの `repository_id`、`refs/heads/main`、`push` イベントに制限し、そのリポジトリの ID に対して GitHub Actions 用アカウントの Workload Identity User を付与します。[Google Cloud の設定手順](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)
-3. `.env.example` に記載した4つのシークレット（`fresh-latch-app-key`、`fresh-latch-database-url`、`fresh-latch-admin-api-key`、`fresh-latch-scheduler-key`）を Secret Manager に作成し、Cloud Run 実行用アカウントにそれぞれの Secret Accessor を付与します。`fresh-latch-scheduler-key` には推測されにくいランダムな値（例: `openssl rand -hex 32`）を使います。データベースは Supabase の直接接続かセッションプーラーの接続先を使い、マイグレーションに必要な権限を持つユーザーを設定します。
-4. GitHub Actions の `production` 環境を作成し、デプロイ対象ブランチを `main` に設定します。`.env.example` に記載した Variables を登録します。初回デプロイ前に `APP_URL` を決める場合は、`https://fresh-latch-<project-number>.<region>.run.app` を使えます。`APP_URL` のホストは、アプリに届くホストと一致させてください。`TrustHosts` は `APP_URL` 以外のホストへのリクエストに 400 を返すため、別のホスト（例: `run.app` の URL）から呼ぶと全経路が 400 になります。[Cloud Run のサービス URL](https://docs.cloud.google.com/run/docs/triggering/https-request#deterministic-url)
+### CI/CD の流れ
 
-### 期限切れHoldの解放失敗を通知する（初回設定）
+![fresh-latch の CI/CD の流れの図。開発者が GitHub に push し、GitHub Actions の changes、rust、image、deploy ジョブが順に動き、Google Cloud にデプロイする様子を示す](docs/architecture/fresh-latch-cicd.png)
 
-Cloud Scheduler の解放ジョブが失敗したときにメールで知らせるには、Cloud Monitoring のログベースのアラートを一度だけ設定します。デプロイ用のサービスアカウントには新しい権限は不要です。以下は手動で行います。
+図中の Rust ロゴは Rust Foundation のもので、Creative Commons Attribution（CC BY）ライセンスで提供されています。ロゴは無変更で使用しています。
 
-1. Cloud Monitoring API、Cloud Logging API、Cloud Scheduler API が有効であることを確認します。
-2. メール通知チャンネルを作成します。`OWNER_EMAIL` は通知先のアドレスに置き換えてください。このコマンドは beta です。
+## ドキュメント
 
-    ```sh
-    gcloud beta monitoring channels create --project=PROJECT_ID \
-      --display-name="fresh-latch 運用通知" --type=email \
-      --channel-labels=email_address=OWNER_EMAIL
-    ```
+| ドキュメント | 内容 |
+| --- | --- |
+| [セットアップ](docs/setup.md) | クローンからローカルでの起動、テストまで |
+| [デプロイ](docs/deployment.md) | Cloud Run への初回設定、CI/CD、期限切れ確保の失敗アラート |
+| [API リファレンス](docs/api.md) | 公開 API と管理 API のエンドポイント、リクエスト、レスポンス |
+| [OpenAPI 仕様](openapi.yaml) | API の機械可読な仕様 |
+| [設計](docs/design.md) | 在庫の不変条件、注文の状態遷移、データモデル、並行処理の設計 |
+| [検証](docs/verification.md) | テスト、k6、TLA+、Anneal の範囲と結果 |
+| [k6 負荷試験の手順](k6/README.md) | 負荷試験の実行手順と結果の記録 |
+| [ADR（設計判断の記録）](docs/adr/) | 採用した設計と検討した代替案 |
+| [用語集](GLOSSARY.md) | 商品、在庫、確保、解放などの用語 |
 
-3. 作成したチャンネルの ID を確認します。表示される `projects/PROJECT_ID/notificationChannels/CHANNEL_ID` の末尾の `CHANNEL_ID` を使います。
+開発時の作業ルールは [docs/agents/](docs/agents/) にまとめています。Claude Code で作業するときは、[pstack の使い方](.agents/pstack/README.md) も参照してください。
 
-    ```sh
-    gcloud beta monitoring channels list --project=PROJECT_ID --format='value(name)'
-    ```
+## ライセンス
 
-4. [monitoring/expired-holds-alert-policy.json](monitoring/expired-holds-alert-policy.json) は変更せず、手順3の `CHANNEL_ID` をコマンドで指定してアラートポリシーを作成します。
-
-    ```sh
-    gcloud monitoring policies create --project=PROJECT_ID \
-      --policy-from-file=monitoring/expired-holds-alert-policy.json \
-      --notification-channels=CHANNEL_ID
-    ```
-
-5. 次のコマンドで、ポリシーが有効になっていることを確認します。
-
-    ```sh
-    gcloud monitoring policies list --project=PROJECT_ID --format='value(displayName,enabled)'
-    ```
-
-このアラートは、Cloud Scheduler のジョブ実行がエラーで終わったときに通知します。ジョブが一時停止されている場合や削除されている場合は、ログが出ないため通知されません。Cloud Scheduler の状態は別途、確認してください。
+[MIT License](LICENSE)
