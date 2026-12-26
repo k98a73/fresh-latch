@@ -100,7 +100,7 @@ API の一覧とリクエストの詳細は [API リファレンス](docs/api.md
 | ドキュメント | 内容 |
 | --- | --- |
 | [セットアップ](docs/setup.md) | クローンからローカルでの起動、テストまで |
-| [デプロイ](docs/deployment.md) | Cloud Run への初回設定、CI/CD、期限切れ確保の失敗アラート |
+| [デプロイ](docs/deployment.md) | Cloud Run への初回設定、CI/CD、期限切れ確保の失敗アラート、5xx のアラート、切り戻し |
 | [API リファレンス](docs/api.md) | 公開 API と管理 API のエンドポイント、リクエスト、レスポンス |
 | [OpenAPI 仕様](openapi.yaml) | API の機械可読な仕様 |
 | [設計](docs/design.md) | 在庫の不変条件、注文の状態遷移、データモデル、並行処理の設計 |
