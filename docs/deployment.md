@@ -10,6 +10,8 @@ PR と `main` への push で CI の `Rust` ジョブが実行されます。PR 
 
 `.github/workflows/ci.yml` の `changes` ジョブは、Markdown だけを変えた push では Rust のジョブ、イメージのビルド、デプロイを飛ばします。比較の基準は、`production/deployed` の状態が成功した直近の `main` のコミットです。基準が分からない場合や API が失敗した場合は、すべてのジョブを実行します。
 
+`.github/workflows/advisory.yml` は毎週月曜の 00:00 UTC と手動実行で、cargo-deny の `check advisories` だけを実行します。push や PR がなくても、新しく公表された脆弱性情報や yanked になったクレートを検出するためです。デプロイには関係せず、`main` にマージされるまで定期実行は動きません。
+
 ## DB 接続の予算
 
 Supabase は session mode で、`pool_size` 15 本を超える同時接続を `EMAXCONNSESSION`（`max clients reached in session mode`）で拒否し、アプリは 500 を返します。アプリは 1 インスタンスあたり最大 `DB_MAX_CONNECTIONS` 本（既定 10）の接続を使うため、インスタンス数に比例して接続数が増えます。
