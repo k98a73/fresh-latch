@@ -18,6 +18,8 @@
 
 購入の流れは、商品の一覧を取得し、注文を作り、決済を記録する 3 段階です。認証は不要で、注文はメールアドレスだけで行います。
 
+例は、ローカルで起動したサーバー（`cargo run`）に対して実行します。商品 1 は、管理 API（`POST /admin/products` と `POST /admin/products/{product_id}/stock`、`X-Admin-API-Key` が必要）で登録し、在庫を追加しておいてください。登録直後の在庫は 0 です。
+
 ```sh
 # 1. 販売中の商品と販売可能数を取得する
 curl -sS http://localhost:8000/products
@@ -33,11 +35,11 @@ curl -sS -X POST http://localhost:8000/orders/<order_id>/payment \
   -d '{"email":"buyer@example.com","outcome":"success"}'
 ```
 
-在庫が足りないと `POST /orders` は 409 を返し、ほかの商品の在庫は減りません。確保後に決済しなかった注文は、15 分後に期限切れとなり在庫が戻ります。詳しいリクエストとエラーの形式は [API リファレンス](docs/api.md) と [OpenAPI 仕様](openapi.yaml) にあります。
+在庫が足りないと `POST /orders` は 409 を返し、ほかの商品の在庫は減りません。確保後に決済しなかった注文は、15 分後に期限切れとなり在庫が戻ります。本番では Cloud Scheduler が戻しますが、ローカルでは `cargo run -- orders:release-expired-holds` を実行するまで戻りません。詳しいリクエストとエラーの形式は [API リファレンス](docs/api.md) と [OpenAPI 仕様](openapi.yaml) にあります。
 
 ## 構成
 
-HTTP のリクエストは laravel-rust のハンドラーが受け、在庫の確保と決済の処理はアクションにまとめています。データは PostgreSQL に保存し、在庫の確保は条件付き UPDATE で行います。本番では Cloud Run のサービスが API を提供し、Cloud Scheduler が期限切れの確保の解放エンドポイントを毎分呼び出します。マイグレーションは Cloud Run ジョブで実行します。構成図は [システム構成図](#システム構成図) を参照してください。
+HTTP のリクエストは laravel-rust のハンドラーが受けます。在庫の確保と決済の処理はハンドラーにあり、期限切れの解放と、確保した在庫を戻す処理はアクションにまとめています。データは PostgreSQL に保存し、在庫の確保は条件付き UPDATE で行います。本番では Cloud Run のサービスが API を提供し、Cloud Scheduler が期限切れの確保の解放エンドポイントを毎分呼び出します。マイグレーションは Cloud Run ジョブで実行します。構成図は [システム構成図](#システム構成図) を参照してください。
 
 ## 主な機能
 
@@ -103,7 +105,7 @@ API の一覧とリクエストの詳細は [API リファレンス](docs/api.md
 | [OpenAPI 仕様](openapi.yaml) | API の機械可読な仕様 |
 | [設計](docs/design.md) | 在庫の不変条件、注文の状態遷移、データモデル、並行処理の設計 |
 | [検証](docs/verification.md) | テスト、k6、TLA+、Anneal の範囲と結果 |
-| [検証レポート](docs/verification-report.md) | k6 の段階結果、不変条件 SQL の実行結果、観測されたボトルネック |
+| [検証レポート](docs/verification-report.md) | k6 の段階結果、不変条件 SQL の実行結果、次の段階を見送った判断 |
 | [k6 負荷試験の手順](k6/README.md) | 負荷試験の実行手順と結果の記録 |
 | [ADR（設計判断の記録）](docs/adr/) | 採用した設計と検討した代替案 |
 | [用語集](GLOSSARY.md) | 商品、在庫、確保、解放などの用語 |
