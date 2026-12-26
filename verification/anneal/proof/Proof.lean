@@ -8,10 +8,12 @@ module
 prelude
 public import Expected
 import Anneal.MirWp
+import Anneal.InitLemmas
+import Anneal.LinearArith
 
 namespace Proof
 
-open Trusted.MirAst Trusted.MirSemantics Anneal.MirWp
+open Trusted.MirAst Trusted.MirSemantics Anneal.MirWp Anneal.InitLemmas
 
 /-! ## Constants and basic bit-vector facts -/
 
@@ -37,69 +39,61 @@ private theorem lt32 {b : BitVec 128} (h : truncateBits .i32 b = b) :
   rw [mod_i32] at h1
   exact h1
 
-/-! ## Int helpers -/
+/-! ## Int helpers (Anneal's public order lemmas; Init's Int order lemmas are not admitted) -/
 
-private theorem negSucc_def (k : Nat) : Int.negSucc k = -((k + 1 : Nat) : Int) := rfl
-
-/-- A negative value `negSucc k` with `k < 2^31` lies in the `i32` range. -/
-private theorem negSucc_bounds (k : Nat) (h : k < 2147483648) :
-    -2147483648 ≤ Int.negSucc k ∧ Int.negSucc k < 0 := by
-  have hk : k + 1 ≤ 2147483648 := h
-  constructor
-  · rw [negSucc_def]
-    exact Int.neg_le_neg (Int.ofNat_le.mpr hk)
-  · exact Int.negSucc_lt_zero k
-
-/-- Decoded `i32` values lie in `[-2^31, 2^31)`. -/
+/-- Decoded `i32` values lie in `[-2^31, 2^31 - 1]`, with closed `≤` bounds. -/
 private theorem dec32 (b : BitVec 128) (hb : b.toNat < 4294967296) :
-    -2147483648 ≤ decodeScalar ⟨.i32, true, b⟩ ∧ decodeScalar ⟨.i32, true, b⟩ < 2147483648 := by
+    Int.negSucc 2147483647 ≤ decodeScalar ⟨.i32, true, b⟩ ∧
+      decodeScalar ⟨.i32, true, b⟩ ≤ 2147483647 := by
   have hL : b.toNat < intWidthModulus .i32 := by rw [mod_i32]; exact hb
   cases Nat.lt_or_ge b.toNat 2147483648 with
   | inl h =>
     have hH : b.toNat < intWidthHalfModulus .i32 := by rw [half_i32]; exact h
     rw [decodeScalar_signed_of_lt_half hH]
-    exact ⟨Int.le_trans (by decide) (Int.ofNat_le.mpr (Nat.zero_le _)), Int.ofNat_lt.mpr h⟩
+    have hn : b.toNat ≤ 2147483647 := Nat.le_of_lt_succ h
+    exact ⟨int_negSucc_le_ofNat 2147483647 b.toNat, (int_ofNat_le_iff b.toNat 2147483647).mpr hn⟩
   | inr h =>
     have hG : intWidthHalfModulus .i32 ≤ b.toNat := by rw [half_i32]; exact h
     rw [decodeScalar_signed_of_ge_half hG hL]
-    have hk : intWidthModulus .i32 - b.toNat - 1 < 2147483648 := by
+    have hk : intWidthModulus .i32 - b.toNat - 1 ≤ 2147483647 := by
       rw [mod_i32]
-      exact Nat.lt_of_le_of_lt (Nat.sub_le_sub_right (Nat.sub_le_sub_left h 4294967296) 1)
-        (by decide)
-    have hn := negSucc_bounds _ hk
-    exact ⟨hn.1, Int.lt_trans hn.2 (by decide)⟩
+      exact Nat.le_trans (Nat.sub_le_sub_right (Nat.sub_le_sub_left h 4294967296) 1) (by decide)
+    exact ⟨(int_negSucc_le_negSucc_iff 2147483647 _).mpr hk,
+      int_le_trans (int_negSucc_le_ofNat _ 0) (by decide)⟩
 
-/-- An integer in `[-2^63, 2^63)` survives `truncateBits .i64` of its `bvOfInt` encoding. -/
+/-- An integer in `[-2^63, 2^63 - 1]` survives `truncateBits .i64` of its `bvOfInt` encoding. -/
 private theorem decode_i64_wrap (z : Int)
-    (hlo : -9223372036854775808 ≤ z) (hhi : z < 9223372036854775808) :
+    (hlo : Int.negSucc 9223372036854775807 ≤ z) (hhi : z ≤ 9223372036854775807) :
     decodeScalar ⟨.i64, true, truncateBits .i64 (bvOfInt 128 z)⟩ = z := by
   cases z with
   | ofNat n =>
-    have hn : n < 9223372036854775808 := Int.ofNat_lt.mp hhi
+    have hn : n ≤ 9223372036854775807 := (int_ofNat_le_iff n 9223372036854775807).mp hhi
+    have hn' : n < 9223372036854775808 := Nat.lt_of_le_of_lt hn (by decide)
     have hv : (truncateBits .i64 (bvOfInt 128 (Int.ofNat n))).toNat = n := by
       rw [truncateBits_bvOfInt_ofNat_toNat, mod_i64]
-      exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hn (by decide))
+      exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hn' (by decide))
     have hH : (truncateBits .i64 (bvOfInt 128 (Int.ofNat n))).toNat < intWidthHalfModulus .i64 := by
       rw [hv, half_i64]
-      exact hn
+      exact hn'
     rw [decodeScalar_signed_of_lt_half hH, hv]
   | negSucc m =>
-    have h1 : ((m + 1 : Nat) : Int) ≤ ((9223372036854775808 : Nat) : Int) :=
-      Int.neg_le_neg hlo
-    have hm : m + 1 ≤ 9223372036854775808 := Int.ofNat_le.mp h1
-    have hmlt : m < 18446744073709551616 :=
-      Nat.lt_of_lt_of_le (Nat.lt_succ_self m) (Nat.le_trans hm (by decide))
+    have hm : m ≤ 9223372036854775807 := (int_negSucc_le_negSucc_iff 9223372036854775807 m).mp hlo
+    have hm1 : m + 1 ≤ 9223372036854775808 :=
+      Nat.succ_le_of_lt (Nat.lt_of_le_of_lt hm (by decide))
+    have hmlt : m < 18446744073709551616 := Nat.lt_of_le_of_lt hm (by decide)
+    have hmod0 : Nat.mod m 18446744073709551616 = m := Nat.mod_eq_of_lt hmlt
     have hv : (truncateBits .i64 (bvOfInt 128 (Int.negSucc m))).toNat
         = 18446744073709551616 - (m + 1) := by
-      rw [truncateBits_bvOfInt_negSucc_toNat, mod_i64, Nat.mod_eq_of_lt hmlt]
+      rw [truncateBits_bvOfInt_negSucc_toNat, mod_i64, hmod0]
     have hH : intWidthHalfModulus .i64 ≤ (truncateBits .i64 (bvOfInt 128 (Int.negSucc m))).toNat := by
       rw [hv, half_i64]
-      exact Nat.le_trans (by decide) (Nat.sub_le_sub_left hm 18446744073709551616)
+      exact Nat.le_trans (by decide) (Nat.sub_le_sub_left hm1 18446744073709551616)
     have hL : (truncateBits .i64 (bvOfInt 128 (Int.negSucc m))).toNat < intWidthModulus .i64 := by
       rw [hv, mod_i64]
       exact Nat.sub_lt (by decide) (Nat.succ_pos m)
     rw [decodeScalar_signed_of_ge_half hH hL, hv, mod_i64,
-      Nat.sub_sub_self (Nat.le_trans hm (by decide)), Nat.add_sub_cancel]
+      nat_sub_sub_self (Nat.le_trans hm1 (by decide : (9223372036854775808 : Nat) ≤ 18446744073709551616)),
+      Nat.add_sub_cancel]
 
 /-- `i32 as i64` on a signed scalar: the value is kept and the encoding is fixed by truncation. -/
 private theorem cast_i32_i64 (b : BitVec 128) (hb : b.toNat < 4294967296) :
@@ -125,7 +119,9 @@ private theorem cast_i32_i64 (b : BitVec 128) (hb : b.toNat < 4294967296) :
     have hpos : 1 ≤ 4294967296 - b.toNat := Nat.sub_pos_of_lt hb
     have hmod : Nat.mod (4294967296 - b.toNat - 1) 18446744073709551616
         = 4294967296 - b.toNat - 1 :=
-      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) (by decide))
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt
+        (Nat.le_trans (Nat.sub_le (4294967296 - b.toNat) 1) (Nat.sub_le 4294967296 b.toNat))
+        (by decide))
     have hA : 4294967296 - b.toNat ≤ 2147483648 := Nat.sub_le_sub_left h 4294967296
     have hvS : 18446744073709551616 - (4294967296 - b.toNat) < 18446744073709551616 :=
       Nat.sub_lt (by decide) (Nat.sub_pos_of_lt hb)
@@ -149,7 +145,7 @@ private theorem cast_i32_i64 (b : BitVec 128) (hb : b.toNat < 4294967296) :
     · rw [evalIntToIntCast_signed_of_neg .i32 .i64 true hG hL, mod_i32, mod_i64, hmod,
         Nat.sub_add_cancel hpos]
     · rw [decodeScalar_signed_of_ge_half hG64 hL64, decodeScalar_signed_of_ge_half hG hL, hyN,
-        mod_i64, mod_i32, Nat.sub_sub_self hle]
+        mod_i64, mod_i32, nat_sub_sub_self hle]
     · exact truncateBits_of_toNat_lt hL64
 
 /-! ## Scalar write helpers -/
@@ -212,16 +208,16 @@ private theorem executes_core (a b c x y z : BitVec 128)
   have hXb := dec32 a (lt32 ha)
   have hYb := dec32 b (lt32 hb)
   have hZb := dec32 c (lt32 hc)
-  have lo1 : (-9223372036854775808 : Int) ≤ decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ :=
-    Int.le_trans (by decide) (Int.add_le_add hXb.1 hYb.1)
-  have hi1 : decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ < 9223372036854775808 :=
-    Int.lt_of_lt_of_le (Int.add_lt_add hXb.2 hYb.2) (by decide)
-  have lo2 : (-9223372036854775808 : Int) ≤
+  have lo1 : Int.negSucc 9223372036854775807 ≤ decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ :=
+    int_le_trans (by decide) (int_add_le_add hXb.1 hYb.1)
+  have hi1 : decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ ≤ 9223372036854775807 :=
+    int_le_trans (int_add_le_add hXb.2 hYb.2) (by decide)
+  have lo2 : Int.negSucc 9223372036854775807 ≤
       decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩ :=
-    Int.le_trans (by decide) (Int.add_le_add (Int.add_le_add hXb.1 hYb.1) hZb.1)
+    int_le_trans (by decide) (int_add_le_add (int_add_le_add hXb.1 hYb.1) hZb.1)
   have hi2 : decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩
-      < 9223372036854775808 :=
-    Int.lt_of_lt_of_le (Int.add_lt_add (Int.add_lt_add hXb.2 hYb.2) hZb.2) (by decide)
+      ≤ 9223372036854775807 :=
+    int_le_trans (int_add_le_add (int_add_le_add hXb.2 hYb.2) hZb.2) (by decide)
   have hPd := decode_i64_wrap (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩) lo1 hi1
   have hQd := decode_i64_wrap (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ +
     decodeScalar ⟨.i32, true, c⟩) lo2 hi2
@@ -266,8 +262,7 @@ private theorem executes_core (a b c x y z : BitVec 128)
       [nn, sa, sb, sc, nn, nn, nn, sa, dd, dd, dd, dd] rfl rfl
     change (match writePlace _ entryMemory 7 (.int .i32 true) (.scalar ⟨.i32, true, a⟩) with
       | .error k => StepResult.fault k
-      | .ok (ls, m) => StepResult.step ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 5,
-          locals := ls }], callerMem := ⟨[]⟩, mem := m } : State)) = _
+      | .ok (ls, m) => StepResult.step ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 5, locals := ls }], callerMem := ⟨[]⟩, mem := m } : State)) = _
     rw [hW]
     rfl
   -- Statement 5: _6 = cast(move _7) as i64.
@@ -311,8 +306,7 @@ private theorem executes_core (a b c x y z : BitVec 128)
       [nn, sa, sb, sc, nn, nn, sx, dd, nn, sb, dd, dd] rfl rfl
     change (match writePlace _ entryMemory 9 (.int .i32 true) (.scalar ⟨.i32, true, b⟩) with
       | .error k => StepResult.fault k
-      | .ok (ls, m) => StepResult.step ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 10,
-          locals := ls }], callerMem := ⟨[]⟩, mem := m } : State)) = _
+      | .ok (ls, m) => StepResult.step ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 10, locals := ls }], callerMem := ⟨[]⟩, mem := m } : State)) = _
     rw [hW]
     rfl
   -- Statement 10: _8 = cast(move _9) as i64.
@@ -403,8 +397,7 @@ private theorem executes_core (a b c x y z : BitVec 128)
       [nn, sa, sb, sc, nn, sP, dd, dd, dd, dd, nn, sc] rfl rfl
     change (match writePlace _ entryMemory 11 (.int .i32 true) (.scalar ⟨.i32, true, c⟩) with
       | .error k => StepResult.fault k
-      | .ok (ls, m) => StepResult.step ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 18,
-          locals := ls }], callerMem := ⟨[]⟩, mem := m } : State)) = _
+      | .ok (ls, m) => StepResult.step ({ frames := [{ defId := 0, blockIdx := 0, stmtIdx := 18, locals := ls }], callerMem := ⟨[]⟩, mem := m } : State)) = _
     rw [hW]
     rfl
   -- Statement 18: _10 = cast(move _11) as i64.
