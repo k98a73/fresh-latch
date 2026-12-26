@@ -1,0 +1,97 @@
+name: Anneal
+
+on:
+    push:
+        paths:
+            - 'verification/anneal/**'
+            - '.github/workflows/anneal.yml'
+    pull_request:
+        paths:
+            - 'verification/anneal/**'
+            - '.github/workflows/anneal.yml'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+    # Published alpha of cargo-anneal. The toolchain is x86-64 Linux glibc only, so this job
+    # must stay on ubuntu-24.04 and must not move to another runner image without review.
+    ANNEAL_VERSION: 0.2.0-alpha.19
+
+jobs:
+    verify:
+        name: Verify Stock Addition model
+        runs-on: ubuntu-24.04
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+
+            - name: Cache Anneal toolchain
+              # setup downloads about 842 MiB (3.6 GiB unpacked) into ~/.cache/anneal.
+              uses: actions/cache@v4
+              with:
+                  path: ~/.cache/anneal
+                  key: anneal-toolchain-${{ env.ANNEAL_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+
+            - name: Install bubblewrap
+              # ExecSeal runs Lean elaboration inside bwrap and fails closed without it.
+              # The AppArmor profile lets bwrap create user namespaces on Ubuntu 24.04,
+              # following ci/anneal-experimental.yml in the Anneal repository.
+              run: |
+                  set -euo pipefail
+                  if ! command -v bwrap >/dev/null 2>&1; then
+                    sudo apt-get update
+                    sudo apt-get install -y bubblewrap
+                  fi
+                  if [ ! -f /etc/apparmor.d/bwrap ] && command -v apparmor_parser >/dev/null 2>&1; then
+                    sudo tee /etc/apparmor.d/bwrap <<'PROFILE' >/dev/null
+                  abi <abi/4.0>,
+                  include <tunables/global>
+
+                  profile bwrap /usr/bin/bwrap flags=(unconfined) {
+                    userns,
+                    include if exists <local/bwrap>
+                  }
+                  PROFILE
+                    sudo apparmor_parser -r /etc/apparmor.d/bwrap
+                  fi
+                  bwrap --unshare-all --unshare-user --disable-userns --cap-drop ALL \
+                    --die-with-parent --new-session --clearenv \
+                    --tmpfs / --dev /dev --proc /proc \
+                    --ro-bind /usr/lib /usr/lib \
+                    --ro-bind-try /usr/lib64 /usr/lib64 \
+                    --ro-bind-try /lib /lib \
+                    --ro-bind-try /lib64 /lib64 \
+                    --ro-bind-try /etc/ld.so.cache /etc/ld.so.cache \
+                    --ro-bind /usr/bin/true /true \
+                    -- /true
+
+            - name: Install cargo-anneal
+              run: cargo install --locked cargo-anneal@${{ env.ANNEAL_VERSION }}
+
+            - name: Set up Anneal toolchain
+              run: cargo anneal setup
+
+            - name: Verify
+              # Fails until verification/anneal/proof/Proof.lean holds a real proof.
+              # Do not add continue-on-error: a red run here is the honest state.
+              run: |
+                  cargo anneal verify \
+                    --request verification/anneal/request.json \
+                    --artifacts "$RUNNER_TEMP/anneal-artifacts"
+
+            - name: Upload Anneal artifacts
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: anneal-artifacts
+                  path: ${{ runner.temp }}/anneal-artifacts
+                  if-no-files-found: ignore
+                  retention-days: 14
