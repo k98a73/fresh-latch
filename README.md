@@ -6,11 +6,38 @@
 
 ## 解決する課題
 
-先着順で数量が限られた商品を売ると、同じ在庫を複数の注文が同時に引き当てて、在庫より多く売れてしまうことがあります（超過販売）。fresh-latch は、次の不変条件を守ることを目的にしています。
+先着順で数量が限られた商品を売ると、同じ在庫を複数の注文が同時に引き当てて、在庫より多く売れてしまうことがあります（超過販売）。超過販売が起きると、購入後に「欠品のためキャンセル」と連絡する羽目になります。fresh-latch は、購入の時点で在庫を確保し、その後に欠品キャンセルが起きないようにすることを目的にしています。
+
+守りたい不変条件は次のとおりです。
 
 > 確保中（pending）の数量と確定済み（confirmed）の数量の合計は、投入した在庫を超えない
 
-設計の詳細は [設計ドキュメント](docs/design.md) を、検証の範囲は [検証ドキュメント](docs/verification.md) を参照してください。
+設計の詳細は [設計ドキュメント](docs/design.md) を、検証の範囲は [検証ドキュメント](docs/verification.md)、負荷試験の結果は [検証レポート](docs/verification-report.md) を参照してください。
+
+## API の使い方
+
+購入の流れは、商品の一覧を取得し、注文を作り、決済を記録する 3 段階です。認証は不要で、注文はメールアドレスだけで行います。
+
+```sh
+# 1. 販売中の商品と販売可能数を取得する
+curl -sS http://localhost:8000/products
+
+# 2. 注文を作る（在庫を 15 分間確保する）
+curl -sS -X POST http://localhost:8000/orders \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"buyer@example.com","items":[{"product_id":1,"quantity":2}]}'
+
+# 3. モック決済の結果を記録する（success で確定、failure で在庫を戻す）
+curl -sS -X POST http://localhost:8000/orders/<order_id>/payment \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"buyer@example.com","outcome":"success"}'
+```
+
+在庫が足りないと `POST /orders` は 409 を返し、ほかの商品の在庫は減りません。確保後に決済しなかった注文は、15 分後に期限切れとなり在庫が戻ります。詳しいリクエストとエラーの形式は [API リファレンス](docs/api.md) と [OpenAPI 仕様](openapi.yaml) にあります。
+
+## 構成
+
+HTTP のリクエストは laravel-rust のハンドラーが受け、在庫の確保と決済の処理はアクションにまとめています。データは PostgreSQL に保存し、在庫の確保は条件付き UPDATE で行います。本番では Cloud Run のサービスが API を提供し、Cloud Scheduler が期限切れの確保の解放エンドポイントを毎分呼び出します。マイグレーションは Cloud Run ジョブで実行します。構成図は [システム構成図](#システム構成図) を参照してください。
 
 ## 主な機能
 
@@ -47,7 +74,7 @@ API の一覧とリクエストの詳細は [API リファレンス](docs/api.md
 ## 検証
 
 - **自動テスト**: 注文・決済・期限切れ・管理 API の HTTP テストに加え、同じ在庫へ並行に注文する競合テストを実行します。PostgreSQL の実データベースを使います。
-- **負荷試験（k6）**: デプロイ済みの環境に対して、注文から決済までの流れを再現し、在庫の不変条件を SQL で確かめる手順を用意しています。（[k6 の手順](k6/README.md)）
+- **負荷試験（k6）**: 注文から決済までの流れを再現し、在庫の不変条件を SQL で確かめる手順を用意しています。（[k6 の手順](k6/README.md)）ローカル環境で実施した段階の結果と不変条件の判定は [検証レポート](docs/verification-report.md) にまとめています。
 - **形式的な検証**: TLA+ で並行処理の在庫加算モデルを検査し、Anneal で Rust 関数の仕様を検証する試みを置いています。Anneal（alpha 版）による機械検査は CI の Anneal ジョブで成功しています。対象は純粋関数 1 つだけで、「証明済み」とはしていません。
 
 何を確認でき、何を確認できていないかは [検証ドキュメント](docs/verification.md) に正確に書いています。
@@ -76,6 +103,7 @@ API の一覧とリクエストの詳細は [API リファレンス](docs/api.md
 | [OpenAPI 仕様](openapi.yaml) | API の機械可読な仕様 |
 | [設計](docs/design.md) | 在庫の不変条件、注文の状態遷移、データモデル、並行処理の設計 |
 | [検証](docs/verification.md) | テスト、k6、TLA+、Anneal の範囲と結果 |
+| [検証レポート](docs/verification-report.md) | k6 の段階結果、不変条件 SQL の実行結果、観測されたボトルネック |
 | [k6 負荷試験の手順](k6/README.md) | 負荷試験の実行手順と結果の記録 |
 | [ADR（設計判断の記録）](docs/adr/) | 採用した設計と検討した代替案 |
 | [用語集](GLOSSARY.md) | 商品、在庫、確保、解放などの用語 |
