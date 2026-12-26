@@ -57,13 +57,15 @@ fresh-latch は、在庫の不変条件（[設計](design.md) を参照）を、
 
 現状の注意点は次のとおりです。
 
-- `proof/Proof.lean` に、`stock_addition_fits` の証明（`verify` 定理）を書いています。PR の head では [Anneal ワークフロー](../.github/workflows/anneal.yml) の `Verify Stock Addition model` ジョブが成功し、`cargo anneal verify` が `VERIFIED (SCOPED)` を報告しました（sorry はなし）。ジョブが実際に検証を実行したことはログで確認しています。ただし、artifact `anneal-artifacts`（receipt）は人が確認していません。
+- `proof/Proof.lean` に、`stock_addition_fits` の証明（`verify` 定理）を書いています。PR の head では [Anneal ワークフロー](../.github/workflows/anneal.yml) の `Verify Stock Addition model` ジョブが成功し、ログの検証カードに `VERIFIED (SCOPED)` と `0 sorry` が出ました。人が確認できる根拠は、このログの検証カードです。
+- Anneal は Stage 0 ALPHA（experimental）です。検証カードは、MIR の意味論が experimental（pointer-free）であることを CAVEAT として報告しています。
+- 信頼の前提（TCB）は 4 件です。コンパイラの取り込みが正しいこと、experimental な MIR 意味論、Lean カーネルと採用済みの基盤、コンパイラと検証環境が壊れていないことです。検証カードの Deferred は 2 項目で、レビュー面の完全な報告と、ソースからデプロイ済みバイナリへの対応です。
 - この検証は、`stock_addition_fits` という純粋な関数だけを対象にしています。HTTP ハンドラーの SQL、PostgreSQL の `products.stock` の型、並行処理は対象外です。
 - Anneal のツールチェーンは x86-64 Linux（glibc）だけで動きます。macOS では実行できません。
 - 検証用のクレートは、アプリケーションのワークスペースに含まれていません。ルートの `cargo test` には含まれません。
 - 単体テストは `cd verification/anneal && cargo test` で実行できます。
 
-このため、receipt を人が確認するまでは、この検証を「証明済み」とは書きません。対象は上記の純粋関数だけで、本番の証明ではありません。
+そのため、この検証を「証明済み」とは書きません。言えるのは、alpha 版の Anneal が `stock_addition_fits` を `proof/Spec.lean` の仕様どおりと CI で機械検査した、という範囲までです。対象は上記の純粋関数だけで、本番の証明ではありません。
 
 ## 確認していないこと
 
