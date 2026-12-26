@@ -10,6 +10,24 @@ PR と `main` への push で CI の `Rust` ジョブが実行されます。PR 
 
 `.github/workflows/ci.yml` の `changes` ジョブは、Markdown だけを変えた push では Rust のジョブ、イメージのビルド、デプロイを飛ばします。比較の基準は、`production/deployed` の状態が成功した直近の `main` のコミットです。基準が分からない場合や API が失敗した場合は、すべてのジョブを実行します。
 
+## DB 接続の予算
+
+Supabase は session mode で、`pool_size` 15 本を超える同時接続を `EMAXCONNSESSION`（`max clients reached in session mode`）で拒否し、アプリは 500 を返します。アプリは 1 インスタンスあたり最大 `DB_MAX_CONNECTIONS` 本（既定 10）の接続を使うため、インスタンス数に比例して接続数が増えます。
+
+| 対象 | 設定 | 接続数 |
+| --- | --- | --- |
+| Cloud Run サービス `fresh-latch` | `--max=2`、`DB_MAX_CONNECTIONS=4` | 定常 2 × 4 = 8 |
+| Cloud Run ジョブ `fresh-latch-migrate` | `DB_MAX_CONNECTIONS=2` | 2（実行中のみ） |
+| 手元の `psql` など | 手動 | 残りの枠 |
+
+- 定常の 2 台で 8 本です。migrate の 2 本を足しても 10 本で、`pool_size` 15 に収まります。
+- `--max=2` は上限の目安で、守られるとは限りません。公式文書では、急な負荷やデプロイ中に上限を一時的に超えることがあり、超過分は通常は上限の 2 倍未満、急激なスパイクではさらに大きくなり得ると説明されています（[インスタンスの自動スケーリング](https://docs.cloud.google.com/run/docs/about-instance-autoscaling)）。そのため、3 台では 12 本、4 台では 16 本の接続が起こり得ます。
+- 手元の検証では、3 台（12 本）まで接続超過は出ませんでした。4 台（16 本）では `pool_size` 15 を超えて接続が拒否され、約 0.24%（169 / 69,568 件）が 500 になりました。詳しくは [検証](verification.md) の「5. DB 接続の予算」を参照してください。
+- 上限に達したときは、要求は一定時間待たされ、空きがなければ失敗します。公式の自動スケーリングの文書では、この失敗は 429 として説明されています。接続待ちは既定 30 秒で打ち切られ、その場合は 500 になります。
+- `--max`（サービス全体の上限。`--help` では、トラフィックを受けるリビジョンで分け合うと説明）と `--max-instances`（リビジョンごとの上限）の違いは、`--help` と公式文書で確認しました。デプロイ中に新旧の合計がどこまで超えるかは、本番では確認していません。
+- 手元の `psql` や管理用の接続も、同じ `pool_size` の枠を使います。本番の DB に接続するときは、他の接続を開かないでください。
+- インスタンス数の上限、`DB_MAX_CONNECTIONS`、Supabase の `pool_size` のいずれかを変えたときは、上限に達したときの接続数（上限 × `DB_MAX_CONNECTIONS`）が `pool_size` を超えないか確かめてください。
+
 ## 初回設定
 
 1. Google Cloud プロジェクトで Cloud Run、Artifact Registry、Secret Manager、Cloud Scheduler、IAM、Security Token Service、Service Account Credentials の API を有効にします。同じプロジェクトとリージョンに Artifact Registry の Docker リポジトリを作成します。

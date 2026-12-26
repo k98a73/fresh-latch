@@ -272,7 +272,7 @@ jobs:
                       --image="$IMAGE" --service-account="$CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT" \
                       --command=/app/fresh-latch --args=migrate,--force,--no-interaction \
                       --tasks=1 --max-retries=0 --task-timeout=300s \
-                      --set-env-vars='APP_ENV=production,APP_DEBUG=false,DB_CONNECTION=postgres' \
+                      --set-env-vars='APP_ENV=production,APP_DEBUG=false,DB_CONNECTION=postgres,DB_MAX_CONNECTIONS=2' \
                       --set-secrets='APP_KEY=fresh-latch-app-key:latest,DATABASE_URL=fresh-latch-database-url:latest' \
                       --execute-now --wait --quiet
 
@@ -280,8 +280,9 @@ jobs:
                       --project="$GCP_PROJECT_ID" --region="$GCP_REGION" \
                       --image="$IMAGE" --service-account="$CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT" \
                       --port=8080 --no-invoker-iam-check \
+                      --max=2 \
                       --startup-probe='httpGet.path=/up,httpGet.port=8080' \
-                      --set-env-vars="APP_ENV=production,APP_DEBUG=false,DB_CONNECTION=postgres,APP_URL=$APP_URL" \
+                      --set-env-vars="APP_ENV=production,APP_DEBUG=false,DB_CONNECTION=postgres,DB_MAX_CONNECTIONS=4,APP_URL=$APP_URL" \
                       --set-secrets='APP_KEY=fresh-latch-app-key:latest,DATABASE_URL=fresh-latch-database-url:latest,ADMIN_API_KEY=fresh-latch-admin-api-key:latest,SCHEDULER_KEY=fresh-latch-scheduler-key:latest' \
                       --quiet
 
