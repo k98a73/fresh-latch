@@ -1,6 +1,6 @@
--- HAND-WRITTEN, NOT VERIFIED. Written from the Profile v1 `Specs` pattern in the
--- Anneal clone (trusted/cargo-anneal/src/init.rs cargo_spec_lean, and
--- tests/corpora/scalar_specs/signed_i32_id/Spec.lean). It has not been compiled.
+-- Spec for `stock_addition_fits`, checked by the Anneal CI job (.github/workflows/anneal.yml); the job reported VERIFIED (SCOPED) on the PR head, receipt not yet reviewed.
+-- Written from the Profile v1 `Specs` pattern in the Anneal clone (trusted/cargo-anneal/src/init.rs
+-- cargo_spec_lean, and tests/corpora/scalar_specs/signed_i32_id/Spec.lean).
 module
 prelude
 public import Trusted.MirSemantics

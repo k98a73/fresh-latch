@@ -25,6 +25,6 @@ What this does and does not show:
 
 - It is a model, not a proof about production. Anneal checks only the pure Rust function in `verification/anneal/src/lib.rs` against the Lean spec in `proof/Spec.lean`. It is not linked to the handler, the SQL predicate, PostgreSQL, the `products.stock` type, or concurrency. The concurrency model is the TLA+ check in `.agents/skills/verify-stock-addition-formally`.
 - Anneal's toolchain is x86-64 Linux glibc only. It runs in the `Anneal` GitHub Actions workflow (`.github/workflows/anneal.yml`), not on macOS. Run `cargo anneal verify` only on that runner or a comparable Linux host.
-- `proof/Proof.lean` is currently a placeholder stub and not a proof. The Anneal job is expected to fail until a real proof is written and checked on a Linux run. Do not describe the model as proven before that run is green and its receipt is reviewed.
+- `proof/Proof.lean` holds a proof of `stock_addition_fits`. On the PR head, the Anneal job passed and `cargo anneal verify` reported `VERIFIED (SCOPED)` with no `sorry`. The receipt (artifact `anneal-artifacts`) has not been reviewed by a person. Do not describe the model as proven until that receipt is reviewed.
 - The crate has no dependencies and is not a member of the application workspace. Root `cargo build`, `cargo test`, and `cargo clippy` do not compile it.
 - Run the crate's own unit tests with `cd verification/anneal && cargo test`.

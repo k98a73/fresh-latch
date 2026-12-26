@@ -80,7 +80,7 @@ jobs:
               run: cargo anneal setup
 
             - name: Verify
-              # Fails until verification/anneal/proof/Proof.lean holds a real proof.
+              # A failure means the proof no longer checks.
               # Do not add continue-on-error: a red run here is the honest state.
               run: |
                   cargo anneal verify \

@@ -9,7 +9,7 @@ fresh-latch は、在庫の不変条件（[設計](design.md) を参照）を、
 | Rust の自動テスト | API の振る舞い、並行注文での超過販売の有無 | ローカル、GitHub Actions（PostgreSQL） | CI で実行 |
 | k6 負荷試験 | デプロイ済み環境で、注文から決済までの流れと在庫の不変条件 | 手動（Cloud Run 環境に対して実行） | 手順あり。結果は記録していない |
 | TLA+ モデル検査 | 在庫の加算上限（`NoDatabaseOverflow`、`ReleaseFits`）の並行処理での性質 | 手動（Java と TLA+ ツールが必要） | 手順あり |
-| Anneal 形式検証 | 在庫の加算上限の判定関数が、Lean の仕様どおりか | GitHub Actions（Linux のみ） | 証明を追加したが、CI の結果は未確認 |
+| Anneal 形式検証 | 在庫の加算上限の判定関数が、Lean の仕様どおりか | GitHub Actions（Linux のみ） | CI の Anneal ジョブは成功（receipt は未確認） |
 
 ## 1. Rust の自動テスト
 
@@ -57,18 +57,18 @@ fresh-latch は、在庫の不変条件（[設計](design.md) を参照）を、
 
 現状の注意点は次のとおりです。
 
-- `proof/Proof.lean` に、`stock_addition_fits` の証明（`verify` 定理）を書いています。ただし、ローカルに Lean のツールチェーンがない環境で書いたため、コンパイルと検証はまだ確かめていません。確かめるのは [Anneal ワークフロー](../.github/workflows/anneal.yml) です。`proof/Spec.lean` も同様に未検証です。
+- `proof/Proof.lean` に、`stock_addition_fits` の証明（`verify` 定理）を書いています。PR の head では [Anneal ワークフロー](../.github/workflows/anneal.yml) の `Verify Stock Addition model` ジョブが成功し、`cargo anneal verify` が `VERIFIED (SCOPED)` を報告しました（sorry はなし）。ジョブが実際に検証を実行したことはログで確認しています。ただし、artifact `anneal-artifacts`（receipt）は人が確認していません。
 - この検証は、`stock_addition_fits` という純粋な関数だけを対象にしています。HTTP ハンドラーの SQL、PostgreSQL の `products.stock` の型、並行処理は対象外です。
 - Anneal のツールチェーンは x86-64 Linux（glibc）だけで動きます。macOS では実行できません。
 - 検証用のクレートは、アプリケーションのワークスペースに含まれていません。ルートの `cargo test` には含まれません。
 - 単体テストは `cd verification/anneal && cargo test` で実行できます。
 
-このため、現時点では「証明済み」とは書けません。ワークフローが緑になり、証明の結果を確認するまで、結果として扱わないでください。
+このため、receipt を人が確認するまでは、この検証を「証明済み」とは書きません。対象は上記の純粋関数だけで、本番の証明ではありません。
 
 ## 確認していないこと
 
 - 本番の性能値（レスポンス時間や同時処理数の上限）
 - 負荷試験の結果を使った、同時購入者 5,000 人での動作
-- Anneal による証明が通ること（証明は書いたが、CI で検証していない）
+- Anneal の receipt の人による確認（CI の Anneal ジョブは成功。receipt は未確認）
 - 注文の確保や決済の全体を対象にした形式検証
 - 実際の決済やメール配信（これらはモックで、対象外）
