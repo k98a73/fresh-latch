@@ -255,7 +255,7 @@ rvalue evaluates to `val`, and the write succeeds. -/
 private theorem evalStatement_assign_ok (body : Body) (frame : FrameState) (mem : MemoryState)
     (cm : CallerMemory) (dst : Place) (rv : Rvalue) (dstTy : MirTy) (val : Val)
     (ls1 ls2 : List LocalSlot) (mem1 mem2 : MemoryState)
-    (hDst : dst.projection = []) (hTy : getElem? body.locals dst.localId = some dstTy)
+    (hDst : dst.projection = []) (hTy : Trusted.MirSemantics.getElem? body.locals dst.localId = some dstTy)
     (hR : evalRvalue body.locals frame.locals mem dstTy rv = .ok (val, ls1, mem1))
     (hW : writePlace ls1 mem1 dst.localId dstTy val = .ok (ls2, mem2)) :
     evalStatement body frame mem cm (.assign dst rv) =
@@ -264,7 +264,11 @@ private theorem evalStatement_assign_ok (body : Body) (frame : FrameState) (mem 
   have hE : (!dst.projection.isEmpty) = false := by rw [hDst]; rfl
   unfold evalStatement
   dsimp only
-  rw [hE, if_neg (show ¬ ((false : Bool) = true) by decide), hTy, hR, hW]
+  rw [hE, ite_eq_right (show ¬ ((false : Bool) = true) by decide), hTy]
+  dsimp only
+  rw [hR]
+  dsimp only
+  rw [hW]
 
 /-! ## Statement steps (each its own declaration, so heartbeats are per step) -/
 
@@ -360,14 +364,23 @@ private theorem st12 (a b c x y : BitVec 128)
       (.int .i64 true) (.binaryOp .add (.move ⟨6, []⟩) (.move ⟨8, []⟩)) =
       .ok (.scalar ⟨.i64, true, wAB a b⟩,
         [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sDead, sNil, sDead, sDead, sDead], entryMemory) := by
+    have hL : evalPrimitiveOperand Captured.body_0.locals
+        [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sI64 y, sDead, sDead, sDead] entryMemory
+        (.move ⟨6, []⟩) = .ok (.scalar ⟨.i64, true, x⟩,
+          [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sDead, sI64 y, sDead, sDead, sDead], entryMemory) := rfl
+    have hR2 : evalPrimitiveOperand Captured.body_0.locals
+        [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sDead, sI64 y, sDead, sDead, sDead] entryMemory
+        (.move ⟨8, []⟩) = .ok (.scalar ⟨.i64, true, y⟩,
+          [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sDead, sNil, sDead, sDead, sDead], entryMemory) := rfl
     unfold evalRvalue
-    change (match evalBinOp .add (.scalar ⟨.i64, true, x⟩) (.scalar ⟨.i64, true, y⟩) with
-      | .error k => Except.error k
-      | .ok res => Except.ok (res,
-          [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sDead, sNil, sDead, sDead, sDead], entryMemory)) = _
+    dsimp only
+    rw [hL]
+    dsimp only
+    rw [hR2]
+    dsimp only
     rw [evalBinOp_add_eq .i64 true x y, hXd, hYd]
   have hW := write_int .i64 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sDead, sNil, sDead, sDead, sDead]
-    5 (wAB a b) (truncateBits_idem .i64 _) none
+    5 (wAB a b) (truncateBits_idem .i64 (bvOfInt 128 (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩))) none
     [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sNil, sDead, sNil, sDead, sDead, sDead] rfl rfl
   have hE := evalStatement_assign_ok Captured.body_0 { defId := 0, blockIdx := 0, stmtIdx := 12, locals := [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sI64 x, sDead, sI64 y, sDead, sDead, sDead] } entryMemory ⟨[]⟩
     ⟨5, []⟩ (.binaryOp .add (.move ⟨6, []⟩) (.move ⟨8, []⟩)) (.int .i64 true) (.scalar ⟨.i64, true, wAB a b⟩) [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sNil, sDead, sNil, sDead, sDead, sDead] [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sNil, sDead, sNil, sDead, sDead, sDead] entryMemory entryMemory rfl rfl hR hW
@@ -430,14 +443,23 @@ private theorem st20 (a b c z : BitVec 128)
       (.int .i64 true) (.binaryOp .add (.move ⟨5, []⟩) (.move ⟨10, []⟩)) =
       .ok (.scalar ⟨.i64, true, wABC a b c⟩,
         [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sDead, sDead, sDead, sDead, sNil, sDead], entryMemory) := by
+    have hL : evalPrimitiveOperand Captured.body_0.locals
+        [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sI64 z, sDead] entryMemory
+        (.move ⟨5, []⟩) = .ok (.scalar ⟨.i64, true, wAB a b⟩,
+          [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sDead, sDead, sDead, sDead, sI64 z, sDead], entryMemory) := rfl
+    have hR2 : evalPrimitiveOperand Captured.body_0.locals
+        [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sDead, sDead, sDead, sDead, sI64 z, sDead] entryMemory
+        (.move ⟨10, []⟩) = .ok (.scalar ⟨.i64, true, z⟩,
+          [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sDead, sDead, sDead, sDead, sNil, sDead], entryMemory) := rfl
     unfold evalRvalue
-    change (match evalBinOp .add (.scalar ⟨.i64, true, wAB a b⟩) (.scalar ⟨.i64, true, z⟩) with
-      | .error k => Except.error k
-      | .ok res => Except.ok (res,
-          [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sDead, sDead, sDead, sDead, sNil, sDead], entryMemory)) = _
-    rw [evalBinOp_add_eq .i64 true _ z, hPd, hZd]
+    dsimp only
+    rw [hL]
+    dsimp only
+    rw [hR2]
+    dsimp only
+    rw [evalBinOp_add_eq .i64 true (wAB a b) z, hPd, hZd]
   have hW := write_int .i64 true [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sDead, sDead, sDead, sDead, sNil, sDead]
-    4 (wABC a b c) (truncateBits_idem .i64 _) none
+    4 (wABC a b c) (truncateBits_idem .i64 (bvOfInt 128 (decodeScalar ⟨.i32, true, a⟩ + decodeScalar ⟨.i32, true, b⟩ + decodeScalar ⟨.i32, true, c⟩))) none
     [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sNil, sDead, sDead, sDead, sDead, sNil, sDead] rfl rfl
   have hE := evalStatement_assign_ok Captured.body_0 { defId := 0, blockIdx := 0, stmtIdx := 20, locals := [sNil, sI32 a, sI32 b, sI32 c, sNil, sI64 (wAB a b), sDead, sDead, sDead, sDead, sI64 z, sDead] } entryMemory ⟨[]⟩
     ⟨4, []⟩ (.binaryOp .add (.move ⟨5, []⟩) (.move ⟨10, []⟩)) (.int .i64 true) (.scalar ⟨.i64, true, wABC a b c⟩) [sNil, sI32 a, sI32 b, sI32 c, sNil, sNil, sDead, sDead, sDead, sDead, sNil, sDead] [sNil, sI32 a, sI32 b, sI32 c, sI64 (wABC a b c), sNil, sDead, sDead, sDead, sDead, sNil, sDead] entryMemory entryMemory rfl rfl hR hW
