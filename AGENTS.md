@@ -16,6 +16,20 @@ Read the relevant guides before starting work in the listed areas. Repository sk
 | Write or edit tests | [Testing](docs/agents/testing.md) |
 | Run the app, verify changes, or work on CI or deployment | [Development and CI/CD](docs/agents/development.md) |
 
+## Keeping documentation in sync
+
+When a change touches code or configuration, check in the same work whether these documents also need updating, and update them if so. If none is affected, change nothing.
+
+| Change | Documents to check |
+| --- | --- |
+| Routes, request or response shapes, or error responses | [docs/api.md](docs/api.md), [openapi.yaml](openapi.yaml), and the feature list in [README.md](README.md) |
+| Migrations, models, or stock and order logic | [docs/design.md](docs/design.md) |
+| Environment variables, setup steps, or Git hooks | [docs/setup.md](docs/setup.md) and [.env.example](.env.example) |
+| CI/CD, Cloud Run, Cloud Scheduler, or monitoring | [docs/deployment.md](docs/deployment.md) and the diagrams in [docs/architecture/](docs/architecture/) |
+| Tests, k6, TLA+, or Anneal | [docs/verification.md](docs/verification.md), [k6/README.md](k6/README.md), and the skills in [.agents/skills/](.agents/skills/) |
+
+In your completion report, name the documents you updated, or state that none needed updating.
+
 ## Asking the user questions
 
 When you ask the user a question that involves a choice:
