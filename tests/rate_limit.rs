@@ -103,6 +103,57 @@ async fn each_throttled_route_keeps_its_own_allowance(app: Application) {
     app.post("/orders").json(json!({})).await.assert_status(422);
 }
 
+const FRONT_END: [u8; 4] = [10, 0, 0, 1];
+
+// Given: A guest client behind the Cloud Run front end (the peer), which appends the real client address
+//        to X-Forwarded-For after any value the client sent
+// When:  The client exhausts its order-lookup allowance while changing the leading forged X-Forwarded-For
+//        entry on every request
+// Then:  The 61st lookup is still throttled, because the forged entries do not change the client address
+#[laravel::test]
+async fn forged_forwarded_for_entries_do_not_change_the_rate_limit_key(app: Application) {
+    for i in 0..60_u8 {
+        app.get("/orders/1?email=buyer@example.com")
+            .with_ip(FRONT_END)
+            .header("X-Forwarded-For", format!("198.51.100.{i}, 203.0.113.7"))
+            .await
+            .assert_status(404);
+    }
+
+    app.get("/orders/1?email=buyer@example.com")
+        .with_ip(FRONT_END)
+        .header("X-Forwarded-For", "198.51.100.200, 203.0.113.7")
+        .await
+        .assert_status(429)
+        .assert_header_present("retry-after");
+}
+
+// Given: The same front end, with a client whose allowance is exhausted
+// When:  A different client (a different real address appended by the front end) looks up an order
+// Then:  The other client has its own allowance and is not throttled
+#[laravel::test]
+async fn forwarded_for_real_client_address_keeps_separate_allowances(app: Application) {
+    for _ in 0..60 {
+        app.get("/orders/1?email=buyer@example.com")
+            .with_ip(FRONT_END)
+            .header("X-Forwarded-For", "203.0.113.7")
+            .await
+            .assert_status(404);
+    }
+
+    app.get("/orders/1?email=buyer@example.com")
+        .with_ip(FRONT_END)
+        .header("X-Forwarded-For", "198.51.100.9, 203.0.113.7")
+        .await
+        .assert_status(429);
+
+    app.get("/orders/1?email=buyer@example.com")
+        .with_ip(FRONT_END)
+        .header("X-Forwarded-For", "198.51.100.9, 203.0.113.8")
+        .await
+        .assert_status(404);
+}
+
 fn app_with_rate_limit_disabled() -> Application {
     app::testing::configure()
         .with_env("RATE_LIMIT_ENABLED", "false")
