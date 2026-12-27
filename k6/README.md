@@ -8,7 +8,9 @@
 ## 前提
 
 - k6 v1.4.2 を使う（ローカル検証は v1.4.2 で行った）。
-- 試験は本番と同じ Cloud Run 環境に対して行うため、試験用の商品だけを登録する。
+- 試験は本番以外の Cloud Run 環境（検証用の環境）に対して行い、試験用の商品だけを登録する。
+- **本番に対して実行しない。** 本番はモック決済が無効（`MOCK_PAYMENT_ENABLED` 未設定かつ `APP_ENV=production`）のため、決済が 403 になり、負荷試験の前提が成り立たない。また、本番の在庫と注文に試験データを入れない。
+- 決済を含むシナリオは、モック決済が有効な環境で実行する。有効になるのは `APP_ENV` が `local` か `testing` のとき、または `MOCK_PAYMENT_ENABLED=true` のときである。検証用の環境では `MOCK_PAYMENT_ENABLED=true` を設定しておく。
 - 管理用キー（`ADMIN_API_KEY`）、スケジューラキー（`SCHEDULER_KEY`）、`DATABASE_URL` は Google Secret Manager から取得し、シェル変数に入れる。値をログやレポートに出力しない。
 - k6 の利用統計送信を止める場合は `K6_NO_USAGE_REPORT=true` を設定する。
 
@@ -116,6 +118,14 @@ SCENARIO=mixed PRODUCT_IDS=<product_ids> STAGE_VUS=1000 RAMP=2m HOLD=5m PAYMENT_
 
 しきい値（p(95) < 1000ms、`unexpected_errors` < 1%）は暫定値である。違反しても k6 は実行を止めないので、打ち止めの根拠はレポートに記録する。
 
+### 2-5. 429 と 403 の扱い
+
+- **429（レート制限）**: 公開 API は 1 クライアント（IP）あたりの回数を制限している（商品一覧 120 件/分、注文作成 30 件/分、決済 30 件/分）。1 つの IP から負荷をかけると 429 が出るのは想定どおりなので、`unexpected_errors` には数えず、`rate_limited` に数える。429 の割合が増えたかは `rate_limited` を `http_reqs`（全リクエスト数）で割って読む。
+- **403（モック決済の無効化）**: `POST /orders/{id}/payment` が 403 を返すのは、そのサーバーでモック決済が無効なとき。想定内として `payment_disabled` に数え、`unexpected_errors` には数えない。`payment_disabled` が 0 でない結果は、決済を含む試験として成立していない（`payments_success` / `payments_failure` が 0 になる）。
+- 既存の判定は変えていない。注文作成の 201、決済の 200 だけを成功として数え、409 は `orders_insufficient_stock` に数える。
+- `unexpected_errors`（しきい値 `rate<0.01`）は、5xx・タイムアウト・上の 2 つ以外の想定外のステータスだけを数える。429 と 403 は含まない。
+- `rate_limited` と `payment_disabled` にはしきい値を付けていない。
+
 ## 3. 不変条件を確認する
 
 各段階の引当・決済の後と、期限切れ Release の後に実行する。`verify-invariant.sql` の `ledger` の値を、手順 1 で記録した `initial_stock` と `injected` に置き換えてから実行する。
@@ -148,6 +158,7 @@ SQL は `REPEATABLE READ` の読み取り専用トランザクションで実行
 | payments_success / payments_failure |  |
 | unexpected_errors（想定外の割合） |  |
 | http_5xx_errors / http_timeouts |  |
+| rate_limited（429）/ payment_disabled（403） |  |
 | DB 接続数の最大値 |  |
 | SQL 検証値（商品ごとの balanced と stock_non_negative） |  |
 

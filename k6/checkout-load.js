@@ -13,7 +13,9 @@
 //   THINK_TIME_S             注文から決済までの待ち秒数（既定 1）
 //
 // 409（在庫不足）は想定内として別カウンタに集計する。5xx・タイムアウト・想定外のステータスは
-// unexpected_errors に集計する。在庫の不変条件は k6 では確認せず、k6/verify-invariant.sql で確認する。
+// unexpected_errors に集計する。429（レート制限）は想定内として rate_limited に、
+// 決済の 403（モック決済が無効）は想定内として payment_disabled に集計し、unexpected_errors には入れない。
+// 在庫の不変条件は k6 では確認せず、k6/verify-invariant.sql で確認する。
 
 import http from 'k6/http';
 import { check, sleep } from 'k6';
@@ -59,6 +61,9 @@ const unexpectedErrors = new Rate('unexpected_errors');
 const unexpectedErrorCount = new Counter('unexpected_error_count');
 const serverErrors = new Counter('http_5xx_errors');
 const timeouts = new Counter('http_timeouts');
+// 想定内だが件数を見たい応答。しきい値は付けない（割合は rate_limited / http_reqs で読む）。
+const rateLimited = new Counter('rate_limited');
+const paymentDisabled = new Counter('payment_disabled');
 
 export const options = {
   scenarios: {
@@ -82,8 +87,21 @@ export const options = {
 };
 
 // 想定内のステータスか判定し、想定外なら unexpected_errors に記録する。
+// 429 は想定内（レート制限）として rate_limited に数える。403 は expectedStatuses に含まれる
+// 呼び出し（決済）でだけ想定内（モック決済の無効化）として payment_disabled に数える。
 // タイムアウト（status 0）と 5xx は別のカウンタにも集計する。
+// 返り値が true のときだけ、呼び出し側は 201 / 200 の成功として続きを処理する。
 function expect(res, expectedStatuses) {
+  if (res.status === 429) {
+    rateLimited.add(1);
+    unexpectedErrors.add(false);
+    return false;
+  }
+  if (res.status === 403 && expectedStatuses.includes(403)) {
+    paymentDisabled.add(1);
+    unexpectedErrors.add(false);
+    return false;
+  }
   const ok = expectedStatuses.includes(res.status);
   unexpectedErrors.add(!ok);
   if (!ok) {
@@ -102,7 +120,7 @@ function listProducts() {
   const res = http.get(`${BASE_URL}/products`, {
     headers: JSON_HEADERS,
     tags: { name: 'list_products' },
-    responseCallback: expectStatuses(200),
+    responseCallback: expectStatuses(200, 429),
   });
   if (!expect(res, [200])) {
     return [];
@@ -148,7 +166,7 @@ export default function () {
   const order = http.post(`${BASE_URL}/orders`, JSON.stringify({ email, items }), {
     headers: JSON_HEADERS,
     tags: { name: 'create_order' },
-    responseCallback: expectStatuses(201, 409),
+    responseCallback: expectStatuses(201, 409, 429),
   });
 
   if (order.status === 409) {
@@ -176,9 +194,9 @@ export default function () {
   const payment = http.post(`${BASE_URL}/orders/${body.id}/payment`, JSON.stringify({ email, outcome }), {
     headers: JSON_HEADERS,
     tags: { name: 'payment' },
-    responseCallback: expectStatuses(200),
+    responseCallback: expectStatuses(200, 403, 429),
   });
-  if (!expect(payment, [200])) {
+  if (!expect(payment, [200, 403])) {
     sleep(1);
     return;
   }
