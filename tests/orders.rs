@@ -246,6 +246,25 @@ async fn checkout_rejects_unknown_or_off_sale_products(app: Application) -> lara
 }
 
 #[laravel::test]
+async fn checkout_rejects_a_product_id_beyond_the_stored_range(app: Application) -> laravel::Result<()> {
+    // Given: a product id above i64::MAX, which no stored product can have.
+    // When: an order asks for it.
+    // Then: the order is rejected as an invalid product, not with a server error, and nothing is stored.
+    app.post(ORDERS)
+        .json(json!({
+            "email": "buyer@example.com",
+            "items": [{ "product_id": 9_223_372_036_854_775_808_u64, "quantity": 1 }]
+        }))
+        .await
+        .assert_status(422)
+        .assert_invalid_messages(&[("items.0.product_id", "The selected items.0.product_id is invalid.")]);
+
+    app.assert_database_empty("orders").await;
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn checkout_rejects_empty_or_missing_items(app: Application) -> laravel::Result<()> {
     let product = register_product(&app, "Rice", 500, true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
