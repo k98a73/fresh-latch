@@ -19,7 +19,16 @@ The script verifies the jar checksum, runs TLC in a scratch directory, and retur
 
 ## Coverage and sync
 
-Last synced to commit `a6c4de1` (claude/project-thread-4l0wm6 HEAD, PR #12). The previous sync commit `e76e21a` (ft/k98-52-expired-hold-release-batch HEAD) is no longer reachable from this clone, so the diff was taken from `be9d0ca` (the last commit to change the verification files). Since then, the only covered-path change is the new `/internal/expired-holds/release` route in `src/routes/catalog.rs`, which only adds an HTTP entry point to the same `release_held_stock` action; the model's `Release` is unchanged. The hold-aware limit, the expired-hold batch release, and the payment failure release (both reuse `release_held_stock`) are covered by the current model. Review the working-tree diff against that commit for these paths and check any change to the locked Laravel for Rust version or PostgreSQL transaction isolation.
+Last synced to commit `345d628` (ft/k98-73-deepsec HEAD). The previous sync commit `a6c4de1` (docs: コメントを整理) is not reachable from any branch in this clone, although its object is still present; the diff was taken from `a6c4de1..345d628`. Since then, the covered code changed in these ways, and the model's state transitions did not change:
+
+- `product_stock::store` accepts an `Idempotency-Key`. A replay with the same key and quantity returns HTTP 204 without changing `stock`, and the key is recorded in the same transaction as the increment. The lock still comes first, so the limit predicate is unchanged. The model has no keys and abstracts retries away.
+- `expired_holds::release_all` repeats `release_batch` (at most 100 orders per batch) until no candidates remain. Each order is released in its own transaction through the unchanged `release_held_stock`, so the model's `Release` still describes one order's hold.
+- `payments::store` queues the confirmation mail and returns 403 when mock payment is disabled. Neither touches `stock` or `held`.
+- `orders::store` takes its deadline from the database clock, and maps product IDs above `i64::MAX` to a validation error. `Checkout` still moves one unit from `stock` to `held` under the same `stock >= Quantity` guard.
+- `routes/catalog.rs` adds rate limits to public routes only.
+- `tests/products.rs` adds idempotency tests. The two companion tests named below still exist under the same names.
+
+The hold-aware limit, the expired-hold batch release, and the payment failure release (both reuse `release_held_stock`) are covered by the current model. Check any change to the locked Laravel for Rust version or PostgreSQL transaction isolation, and any change to the idempotency replay that starts to write `stock` or `held`, against this model.
 
 | Code | Model |
 | --- | --- |
