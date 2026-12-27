@@ -56,3 +56,5 @@ For the no-oversell invariant, fire parallel checkouts whose total demand exceed
 - The Per-order Limit is per Product; quantity above it is a 422, not a 409. Seed Stock above the limit to tell them apart.
 - A 409 rollback restores every earlier decrement in the same checkout, so re-check `available_quantity` on the satisfiable product after a multi-item failure.
 - Idempotency keys are not supported: a retry creates a new Order and a new Hold.
+- Holds also lower the `stock` field in `GET /admin/products`, not only `available_quantity`. Seeding Stock of 3 and holding 3 units shows `stock: 0` to the admin.
+- An expired hold returns its Stock only when the expiry batch runs (`orders:release-expired-holds` or `POST /internal/expired-holds/release`). Until then, expired holds still lower `available_quantity`.
