@@ -141,7 +141,6 @@ async fn one_call_releases_every_expired_hold_across_batches(app: Application) -
     // The release runs in batches of 100, so this needs a second batch.
     let product_id = stocked_product(&app, 101).await;
     for index in 0..101_u8 {
-        // Each order comes from its own client, so the guest order limit does not stop the setup.
         app.post("/orders")
             .with_ip([10, 0, 0, index])
             .json(json!({ "email": "buyer@example.com", "items": [{ "product_id": product_id, "quantity": 1 }] }))

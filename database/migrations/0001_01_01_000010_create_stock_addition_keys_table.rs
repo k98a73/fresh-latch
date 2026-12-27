@@ -1,6 +1,5 @@
 use laravel::db::{Transaction, col};
 
-/// Remembers the `Idempotency-Key` of each stock addition, so a retried request adds the stock once.
 /// `created_at` is set from the database clock and read back as `timestamptz`, like `orders.expires_at`.
 pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()

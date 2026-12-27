@@ -41,7 +41,6 @@ pub async fn store(
     Params(order_id): Params<i64>,
     Valid(input): Valid<NewPayment>,
 ) -> laravel::Result<Json<RecordedPayment>> {
-    // The mock is for local development and tests. Elsewhere it stays off unless MOCK_PAYMENT_ENABLED turns it on.
     let enabled = mock
         .enabled
         .unwrap_or(matches!(app.env, Environment::Local | Environment::Testing));

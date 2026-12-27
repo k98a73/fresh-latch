@@ -5,8 +5,6 @@ use crate::http::handlers::{admin_products, expired_holds, orders, payments, pro
 use crate::http::middleware::{require_admin_key, require_scheduler_key};
 
 pub fn routes(route: &mut Router) {
-    // Guest routes are throttled per client address. Each bucket has its own count, so one route
-    // does not use up another's allowance. The limits leave room for a buyer checking out a few times a minute.
     route
         .get("/products", products::index)
         .middleware(Throttle::per_minute(120).bucket("products"));
