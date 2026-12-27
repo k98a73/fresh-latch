@@ -103,6 +103,55 @@ async fn each_throttled_route_keeps_its_own_allowance(app: Application) {
     app.post("/orders").json(json!({})).await.assert_status(422);
 }
 
+fn app_with_rate_limit_disabled() -> Application {
+    app::testing::configure()
+        .with_env("RATE_LIMIT_ENABLED", "false")
+        .create()
+}
+
+// Given: RATE_LIMIT_ENABLED=false (a verification environment)
+// When:  One client looks up an order 61 times, past the 60 allowed per minute
+// Then:  None is throttled; every lookup reaches the handler (404 for an unknown order)
+#[laravel::test(app = app_with_rate_limit_disabled)]
+async fn disabling_the_rate_limit_stops_order_lookups_from_being_throttled(app: Application) {
+    for _ in 0..61 {
+        app.get("/orders/1?email=buyer@example.com").await.assert_status(404);
+    }
+}
+
+// Given: RATE_LIMIT_ENABLED=false
+// When:  One client creates 31 orders, past the 30 allowed per minute
+// Then:  None is throttled; every request reaches validation (422)
+#[laravel::test(app = app_with_rate_limit_disabled)]
+async fn disabling_the_rate_limit_stops_order_creation_from_being_throttled(app: Application) {
+    for _ in 0..31 {
+        app.post("/orders").json(json!({})).await.assert_status(422);
+    }
+}
+
+// Given: RATE_LIMIT_ENABLED=false
+// When:  One client records 31 payments, past the 30 allowed per minute
+// Then:  None is throttled; every payment reaches the handler (404 for an unknown order)
+#[laravel::test(app = app_with_rate_limit_disabled)]
+async fn disabling_the_rate_limit_stops_payments_from_being_throttled(app: Application) {
+    for _ in 0..31 {
+        app.post("/orders/1/payment")
+            .json(json!({ "email": "buyer@example.com", "outcome": "success" }))
+            .await
+            .assert_status(404);
+    }
+}
+
+// Given: RATE_LIMIT_ENABLED=false
+// When:  One client lists products 121 times, past the 120 allowed per minute
+// Then:  None is throttled
+#[laravel::test(app = app_with_rate_limit_disabled)]
+async fn disabling_the_rate_limit_stops_product_listing_from_being_throttled(app: Application) {
+    for _ in 0..121 {
+        app.get("/products").await.assert_ok();
+    }
+}
+
 // Given: An admin client making many requests
 // When:  It sends 100 admin requests in one minute
 // Then:  None is throttled, because the admin API is outside the guest limits

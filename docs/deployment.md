@@ -179,6 +179,7 @@ main への merge後、デプロイが終わったら次を確認します。本
 ## 公開 API の制限と本番の既定値
 
 - モック決済は、Cloud Run に `MOCK_PAYMENT_ENABLED` を設定しないため、本番では 403 を返します（既定の無効）。Cloud Run の環境変数は変えていません。
+- レート制限は、Cloud Run に `RATE_LIMIT_ENABLED` を設定しないため有効のままです（既定の `true`）。検証用の `false` を本番に設定しないでください。
 - レート制限（[API リファレンス](api.md#レート制限)）のカウントは、`CACHE_STORE` が未設定のときに既定で `database` を使います（`src/app.rs`）。未設定の既定は本来 `memory` で、インスタンスごとに数えてしまうため、この既定を変えています。Cloud Run の `--set-env-vars` は変えていません。
 - クライアントの IP は、Cloud Run のフロントが付ける `X-Forwarded-For` を信頼して判定します（`trust_proxies("*")`）。Cloud Run 以外の経路を前に置くと、IP の判定が変わります。
 - 上限の値は見積もりで、本番の実トラフィックでは確かめていません。上限に達したクライアントは 429 を受けます。

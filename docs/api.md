@@ -88,6 +88,8 @@ curl -sS -X POST "$BASE_URL/admin/products" \
 
 上限を超えると 429 を返し、`Retry-After` ヘッダーに待つべき秒数を入れます。本文は通常のエラー形式（`{"message":"Too Many Attempts."}`）です。管理 API と内部 API は対象外です。クライアントの IP アドレスは、Cloud Run のフロントが付けた `X-Forwarded-For` から判定します。上限の値は、購入者が数分に数回操作する想定で決めています。
 
+検証用環境では `RATE_LIMIT_ENABLED=false` にすると、この制限を適用しません（既定は `true`。[設定](setup.md)）。本番では設定しません。
+
 ## 内部 API（Cloud Scheduler 用）
 
 `openapi.yaml` には含まれていません。`X-Scheduler-Key` ヘッダーが必要で、値は環境変数 `SCHEDULER_KEY` と一致させます。

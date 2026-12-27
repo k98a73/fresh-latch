@@ -40,7 +40,7 @@ fresh-latch は、在庫の不変条件（[設計](design.md) を参照）を、
 - 未決済の注文（`ABANDON_RATE=1`）：期限切れの解放と、在庫の再引当
 - `mixed`：段階的な負荷（1,000、2,500、5,000 の同時購入者）
 
-実行には、モック決済が有効な環境（`APP_ENV` が `local` か `testing`、または `MOCK_PAYMENT_ENABLED=true`）を使います。本番では決済が 403 になるため、本番に対して実行しません。1 つの IP から負荷をかけると 429（レート制限）が出ます。429 と決済の 403 は想定内として `rate_limited` と `payment_disabled` に数え、`unexpected_errors` には入れません（[k6/README.md](../k6/README.md) の 2-5）。
+実行には、モック決済が有効な環境（`APP_ENV` が `local` か `testing`、または `MOCK_PAYMENT_ENABLED=true`）を使います。本番では決済が 403 になるため、本番に対して実行しません。検証用環境では `RATE_LIMIT_ENABLED=false` も設定します。設定しないと、1 つの IP から負荷をかけたときに 429（レート制限）が出て、在庫が尽きる前に試験が止まります。429 と決済の 403 は想定内として `rate_limited` と `payment_disabled` に数え、`unexpected_errors` には入れません（[k6/README.md](../k6/README.md) の 2-5）。
 
 各段階の後、[k6/verify-invariant.sql](../k6/verify-invariant.sql) で商品ごとに不変条件を確かめます。判定基準は、`stock_non_negative` が真であること、`balanced` が真であること（初期在庫と投入数の合計が、販売可能数と確保中・確定済みの数量の合計に等しい）、`orders_without_items` が 0 であることです。`ledger` に書いた `product_id` が商品として存在しない場合、その行の `stock` は空（NULL）になり、`stock_non_negative` と `balanced` は偽になります。記入ミスもこの判定で失敗します。
 

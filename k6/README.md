@@ -47,6 +47,8 @@ curl -sS "$BASE_URL/admin/products" -H "X-Admin-API-Key: $ADMIN_API_KEY"
 
 ## 2. 各シナリオを実行する
 
+試験の前に、検証用環境で `RATE_LIMIT_ENABLED=false` と `MOCK_PAYMENT_ENABLED=true` を設定する。レート制限が有効なままだと、同じ IP からの注文が 1 分 30 件で 429 になり、在庫が尽きる前に試験が止まって 409 の競合を検証できない。試験が終わったら、両方を元の値（`RATE_LIMIT_ENABLED` は `true`、`MOCK_PAYMENT_ENABLED` は本番と同じ未設定）に戻す。
+
 シナリオは `SCENARIO` で選ぶ。`PRODUCT_IDS` は試験商品の ID をカンマ区切りで渡す。
 
 ### 2-1. 単一商品の在庫競合
@@ -122,6 +124,7 @@ SCENARIO=mixed PRODUCT_IDS=<product_ids> STAGE_VUS=1000 RAMP=2m HOLD=5m PAYMENT_
 
 - **429（レート制限）**: 公開 API は 1 クライアント（IP）あたりの回数を制限している（商品一覧 120 件/分、注文作成 30 件/分、決済 30 件/分）。1 つの IP から負荷をかけると 429 が出るのは想定どおりなので、`unexpected_errors` には数えず、`rate_limited` に数える。429 の割合が増えたかは `rate_limited` を `http_reqs`（全リクエスト数）で割って読む。
 - **403（モック決済の無効化）**: `POST /orders/{id}/payment` が 403 を返すのは、そのサーバーでモック決済が無効なとき。想定内として `payment_disabled` に数え、`unexpected_errors` には数えない。`payment_disabled` が 0 でない結果は、決済を含む試験として成立していない（`payments_success` / `payments_failure` が 0 になる）。
+- 本番の `BASE_URL` に対して決済を含むシナリオ（2-1 から 2-4）を実行すると、決済は 403 になる。そのため、本番に対して実行しない（前提を参照）。
 - 既存の判定は変えていない。注文作成の 201、決済の 200 だけを成功として数え、409 は `orders_insufficient_stock` に数える。
 - `unexpected_errors`（しきい値 `rate<0.01`）は、5xx・タイムアウト・上の 2 つ以外の想定外のステータスだけを数える。429 と 403 は含まない。
 - `rate_limited` と `payment_disabled` にはしきい値を付けていない。

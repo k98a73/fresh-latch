@@ -1,6 +1,7 @@
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 
+use crate::config::services::RateLimit;
 use crate::routes;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
@@ -21,10 +22,11 @@ pub fn configure() -> ApplicationBuilder {
             // instead of the front end's, which every guest would otherwise share.
             middleware.trust_proxies(["*"]);
         })
-        .with_routing(|routing, _| {
+        .with_routing(|routing, config| {
+            let rate_limit = config.section::<RateLimit>().clone();
             routing
                 .api(routes::api::routes)
-                .api(routes::catalog::routes)
+                .api(move |route| routes::catalog::routes(route, &rate_limit))
                 .api_prefix("")
                 .health("/up");
         })
