@@ -14,3 +14,4 @@ data/*/setup/
 # Vulnerability details and triage notes — keep out of git.
 findings/
 tp-verification.md
+data/*/revalidation/
