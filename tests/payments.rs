@@ -42,9 +42,9 @@ async fn a_successful_payment_confirms_the_order_and_emails_the_buyer(app: Appli
     let product = Product::find(product_id).await?.unwrap();
     assert_eq!(product.stock, 1);
 
-    mail.assert_sent_times::<OrderConfirmed>(1);
-    mail.assert_sent_where::<OrderConfirmed>(|sent| {
-        sent.mailable().order_id == order_id && sent.has_to("buyer@example.com")
+    mail.assert_queued_times::<OrderConfirmed>(1);
+    mail.assert_queued_where::<OrderConfirmed>(|queued| {
+        queued.mailable().order_id == order_id && queued.has_to("buyer@example.com")
     });
 
     Ok(())
@@ -213,7 +213,7 @@ async fn concurrent_successful_payments_confirm_once_and_email_once(app: Applica
     app.assert_database_has("orders", json!({ "id": order_id, "status": "confirmed" }))
         .await;
     assert_eq!(Product::find(product_id).await?.unwrap().stock, 3);
-    mail.assert_sent_times::<OrderConfirmed>(1);
+    mail.assert_queued_times::<OrderConfirmed>(1);
 
     Ok(())
 }

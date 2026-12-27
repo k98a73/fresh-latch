@@ -39,7 +39,7 @@ fresh-latch の HTTP API の一覧です。正式な仕様は [openapi.yaml](../
 
 リクエストは `email` と `outcome`（`success` または `failure`）です。
 
-- `success`：注文を `confirmed` にし、購入者に確認メールを送る（現在はログに出力するだけ）
+- `success`：注文を `confirmed` にし、購入者への確認メールを非同期キュー（`jobs` テーブル）に入れる。メールは queue ワーカーが送るため、メール送信が失敗しても決済の応答は変わらない（現在のメール送信先はログ出力）
 - `failure`：注文を `failed` にし、確保していた在庫を戻す（[ADR-0002](adr/0002-failed-payment-releases-hold.md)）
 - 注文が期限切れか、すでに終了している状態（`confirmed`、`failed`、`expired`）の場合は 409 を返す
 

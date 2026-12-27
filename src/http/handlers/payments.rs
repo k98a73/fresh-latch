@@ -64,6 +64,12 @@ pub async fn store(
                     status: OrderStatus::Confirmed
                 })
                 .await?;
+
+                // Queued inside the transaction: the job is stored with the status change
+                // and sent by a worker, so a mail failure cannot turn this payment into a 500.
+                mail::to(&order.email)
+                    .queue(OrderConfirmed { order_id: order.id })
+                    .await?;
             }
             PaymentOutcome::Failure => {
                 update!(order {
@@ -78,12 +84,6 @@ pub async fn store(
         Ok(order)
     })
     .await?;
-
-    if input.outcome == PaymentOutcome::Success {
-        mail::to(&order.email)
-            .send(OrderConfirmed { order_id: order.id })
-            .await?;
-    }
 
     Ok(Json(RecordedPayment {
         id: order.id,

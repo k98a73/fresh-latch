@@ -8,6 +8,8 @@ PR と `main` への push で CI の `Rust` ジョブが実行されます。PR 
 
 `main` への push では、`Rust` ジョブと並列にコンテナをビルドして Artifact Registry に push します。両方が成功すると、そのイメージで Cloud Run Job `fresh-latch-migrate` を実行し、マイグレーションが成功した後に公開サービス `fresh-latch` を更新します。Cloud Run は起動時に `/up` を確認し、GitHub Actions もデプロイ後に `APP_URL` に対して `/up` が HTTP 200 を返すことを確認します。Cloud Scheduler の呼び出し先も `APP_URL` を使います。
 
+決済成功後の確認メールは、非同期キュー（`QUEUE_CONNECTION=database`、`jobs` テーブル）に入れて送ります。キューに入ったメールを送るには、queue ワーカー（`laravel queue:work`）を常時動かす必要があります。ワーカーがなければ、メールは `jobs` テーブルに溜まったまま送られません。現時点でワーカーは Cloud Run に配備していないため、本番で確認メールを届けるには、ワーカー用の Cloud Run サービス、起動コマンド、環境変数（`DATABASE_URL` などの既存シークレット）、Cloud Run 実行用アカウントの権限を別途設定してください。
+
 `.github/workflows/ci.yml` の `changes` ジョブは、Markdown だけを変えた push では Rust のジョブ、イメージのビルド、デプロイを飛ばします。比較の基準は、`production/deployed` の状態が成功した直近の `main` のコミットです。基準が分からない場合や API が失敗した場合は、すべてのジョブを実行します。
 
 `.github/workflows/advisory.yml` は毎週月曜の 00:00 UTC と手動実行で、cargo-deny の `check advisories` だけを実行します。push や PR がなくても、新しく公表された脆弱性情報や yanked になったクレートを検出するためです。デプロイには関係せず、`main` にマージされるまで定期実行は動きません。
