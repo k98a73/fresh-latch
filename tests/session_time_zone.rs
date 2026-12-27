@@ -24,7 +24,7 @@ async fn a_live_order_is_not_a_release_candidate_in_a_session_ahead_of_utc(app: 
     use_time_zone(TOKYO).await?;
 
     // When: expired holds are released.
-    let report = expired_holds::release().await?;
+    let report = expired_holds::release_batch().await?;
 
     // Then: the order is not even a candidate.
     assert_eq!((report.candidates, report.expired), (0, 0));
@@ -47,7 +47,7 @@ async fn an_order_placed_in_a_session_ahead_of_utc_stays_payable(app: Applicatio
     // Then: its stored deadline is 15 minutes away, and it can still be paid.
     let deadline: Timestamp = Order::find_or_fail(order_id).await?.expires_at;
     assert!((earliest..latest).contains(&deadline), "unexpected deadline {deadline}");
-    assert_eq!(expired_holds::release().await?.candidates, 0);
+    assert_eq!(expired_holds::release_batch().await?.candidates, 0);
     pay(&app, order_id).await.assert_ok();
 
     Ok(())
@@ -77,7 +77,7 @@ async fn an_order_that_expired_in_a_utc_session_is_released_in_a_session_behind_
     use_time_zone(LOS_ANGELES).await?;
 
     // When: expired holds are released.
-    let report = expired_holds::release().await?;
+    let report = expired_holds::release_batch().await?;
 
     // Then: the order expires.
     assert_eq!((report.candidates, report.expired), (1, 1));
@@ -104,7 +104,7 @@ async fn assert_expired_order_is_refused_and_released(app: &Application, time_zo
         .assert_json_path("message", "Order is no longer payable.");
 
     // When: expired holds are released.
-    let report = expired_holds::release().await?;
+    let report = expired_holds::release_batch().await?;
 
     // Then: the order expires. It holds no items, so stock is unchanged.
     assert_eq!((report.candidates, report.expired), (1, 1));

@@ -67,7 +67,7 @@ curl -sS -X POST "$BASE_URL/admin/products" \
 
 | メソッド | パス | 内容 | 応答 |
 | --- | --- | --- | --- |
-| POST | `/internal/expired-holds/release` | 期限切れの未決済注文を最大 100 件まで `expired` にし、在庫を戻す | 200（`candidates` と `expired` の件数を返す）、401 |
+| POST | `/internal/expired-holds/release` | 期限切れの未決済注文を、件数に関係なくすべて `expired` にし、在庫を戻す（100 件ずつ繰り返して処理する） | 200（`candidates` は今回処理した期限切れ候補の総数、`expired` は `expired` にした件数を返す）、401 |
 
 Cloud Scheduler は毎分この API を呼びます。（[デプロイ](deployment.md)）
 

@@ -136,8 +136,9 @@ async fn a_trailing_newline_in_the_configured_key_is_ignored(app: Application) {
 }
 
 #[laravel::test]
-async fn one_call_releases_at_most_one_batch(app: Application) -> laravel::Result<()> {
+async fn one_call_releases_every_expired_hold_across_batches(app: Application) -> laravel::Result<()> {
     // Given: 101 pending orders, each holding 1 unit, whose deadline has passed.
+    // The release runs in batches of 100, so this needs a second batch.
     let product_id = stocked_product(&app, 101).await;
     for _ in 0..101 {
         place_order(&app, product_id, 1).await;
@@ -146,20 +147,20 @@ async fn one_call_releases_at_most_one_batch(app: Application) -> laravel::Resul
         .statement()
         .await?;
 
-    // When: the scheduler calls the release endpoint twice.
-    // Then: the first call releases 100 orders, and the second releases the last one.
+    // When: the scheduler calls the release endpoint once.
+    // Then: all 101 orders are released in that one call, and the stock is returned.
     app.post(RELEASE)
         .header(KEY_HEADER, KEY)
         .await
         .assert_ok()
-        .assert_exact_json(json!({ "candidates": 100, "expired": 100 }));
-    app.post(RELEASE)
-        .header(KEY_HEADER, KEY)
-        .await
-        .assert_ok()
-        .assert_exact_json(json!({ "candidates": 1, "expired": 1 }));
+        .assert_exact_json(json!({ "candidates": 101, "expired": 101 }));
     app.assert_database_has("products", json!({ "id": product_id, "stock": 101 }))
         .await;
+    app.post(RELEASE)
+        .header(KEY_HEADER, KEY)
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({ "candidates": 0, "expired": 0 }));
 
     Ok(())
 }

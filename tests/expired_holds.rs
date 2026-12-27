@@ -288,7 +288,7 @@ async fn concurrent_batches_expire_the_same_order_and_release_its_stock_once(app
         order_id,
         8,
         task::map(0..8, 8, async |_| {
-            let report = expired_holds::release().await?;
+            let report = expired_holds::release_batch().await?;
             Ok::<(usize, usize), laravel::Error>((report.candidates, report.expired))
         }),
     )

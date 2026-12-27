@@ -13,7 +13,29 @@ pub struct ExpiredHoldRelease {
 /// Most orders one call releases. Later calls pick up the rest, so one request stays short.
 pub const RELEASE_BATCH_SIZE: u64 = 100;
 
-pub async fn release() -> laravel::Result<ExpiredHoldRelease> {
+/// Releases every expired hold by running batches until none is left.
+///
+/// The scheduler endpoint uses this. A failing batch stops the run, so a candidate that keeps failing
+/// cannot make the loop repeat forever.
+pub async fn release_all() -> laravel::Result<ExpiredHoldRelease> {
+    let mut total = ExpiredHoldRelease {
+        candidates: 0,
+        expired: 0,
+    };
+
+    loop {
+        let batch = release_batch().await?;
+        if batch.candidates == 0 {
+            return Ok(total);
+        }
+
+        total.candidates += batch.candidates;
+        total.expired += batch.expired;
+    }
+}
+
+/// Releases at most one batch of expired holds.
+pub async fn release_batch() -> laravel::Result<ExpiredHoldRelease> {
     let candidate_ids = Order::query()
         .filter(Order::status.eq(OrderStatus::Pending))
         // A stable function lets the index bound expires_at; clock_timestamp() is volatile...

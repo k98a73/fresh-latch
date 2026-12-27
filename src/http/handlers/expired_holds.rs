@@ -10,7 +10,7 @@ pub struct ReleasedHolds {
 }
 
 pub async fn store() -> laravel::Result<Json<ReleasedHolds>> {
-    let report = expired_holds::release().await?;
+    let report = expired_holds::release_all().await?;
 
     tracing::info!(
         candidates = report.candidates,
