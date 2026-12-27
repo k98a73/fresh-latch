@@ -1,3 +1,5 @@
+// Tests may unwrap/expect: a panic is how a failing test reports itself. Production code is not exempt.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 use app::models::Order;
 use laravel::model::update;
 use laravel::testing::TestResponse;

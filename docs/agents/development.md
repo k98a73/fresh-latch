@@ -12,6 +12,7 @@ Useful commands:
 - `cargo test` — run the Rust test suite; tests use `.env.testing` or `.env` and refresh the test database
 - `cargo fmt --check` — check Rust formatting
 - `cargo clippy --all-targets -- -D warnings` — lint Rust with warnings denied
+- `cargo deny check` — check dependency advisories, licenses, bans, and sources (needs `cargo-deny` installed; CI runs it in the `Rust` job)
 - `npm run types:check` — TypeScript typecheck for the current starter scaffold
 - `npm run check` — Vite Plus lint/format check for the current starter scaffold
 - `npm run build` — production frontend build for the current starter scaffold
