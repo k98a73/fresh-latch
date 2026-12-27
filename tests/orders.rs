@@ -3,9 +3,10 @@
 mod support;
 
 use app::models::{Order, OrderItem, OrderStatus, Product};
+use laravel::db;
 use laravel::task;
 use laravel::testing::prelude::*;
-use laravel::time::ToSpan;
+use laravel::time::Timestamp;
 use serde_json::Value;
 
 const ADMIN_KEY: &str = "catalog-test-key";
@@ -21,6 +22,7 @@ async fn a_guest_can_check_out_and_hold_stock(app: Application) -> laravel::Resu
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 3).await;
 
+    let before = db_now().await?;
     let response = app
         .post(ORDERS)
         .json(json!({
@@ -28,15 +30,16 @@ async fn a_guest_can_check_out_and_hold_stock(app: Application) -> laravel::Resu
             "items": [{ "product_id": product_id, "quantity": 1 }]
         }))
         .await;
+    let after = db_now().await?;
 
     response
         .assert_status(201)
         .assert_json_path("status", "pending")
         .assert_json_path("email", "buyer@example.com")
-        .assert_json_path("expires_at", laravel::now().plus(15.minutes()).timestamp())
         .assert_json_path("items.0.product_id", product_id)
         .assert_json_path("items.0.quantity", 1)
         .assert_json_path("items.0.unit_price", 500);
+    assert_deadline_within_fifteen_minutes(&response.json(), before, after);
     let order_id = response.json()["id"].as_u64().unwrap();
 
     app.assert_database_has(
@@ -660,6 +663,7 @@ async fn a_guest_can_look_up_their_order_with_the_matching_email(app: Applicatio
     let product = register_product(&app, "Rice", 500, true, 2).await;
     let product_id = product["id"].as_u64().unwrap();
     add_stock(&app, product_id, 3).await;
+    let before = db_now().await?;
     let order = app
         .post(ORDERS)
         .json(json!({
@@ -669,7 +673,9 @@ async fn a_guest_can_look_up_their_order_with_the_matching_email(app: Applicatio
         .await
         .assert_status(201)
         .json();
+    let after = db_now().await?;
     let order_id = order["id"].as_u64().unwrap();
+    assert_deadline_within_fifteen_minutes(&order, before, after);
 
     let response = app.get(format!("/orders/{order_id}?email=buyer@example.com")).await;
 
@@ -678,7 +684,6 @@ async fn a_guest_can_look_up_their_order_with_the_matching_email(app: Applicatio
         .assert_json_path("id", order_id)
         .assert_json_path("email", "buyer@example.com")
         .assert_json_path("status", "pending")
-        .assert_json_path("expires_at", laravel::now().plus(15.minutes()).timestamp())
         .assert_json_count_at("items", 1)
         .assert_json_path("items.0.product_id", product_id)
         .assert_json_path("items.0.quantity", 1)
@@ -837,6 +842,34 @@ async fn orders_have_no_listing_endpoint(app: Application) -> laravel::Result<()
     app.get(ORDERS).await.assert_status(405);
 
     Ok(())
+}
+
+/// Reads the database clock. The order deadline is computed from this clock, not from the application's.
+async fn db_now() -> laravel::Result<Timestamp> {
+    let now = db::query!("SELECT clock_timestamp()").scalar::<Timestamp>().await?;
+
+    Ok(now.expect("clock_timestamp() always returns a timestamp"))
+}
+
+/// The deadline is the database clock at checkout, truncated to the second, plus 15 minutes. It must
+/// therefore fall between the clock read before the request and the clock read after it, plus or minus
+/// 2 seconds to absorb the truncation.
+fn assert_deadline_within_fifteen_minutes(body: &Value, before: Timestamp, after: Timestamp) {
+    const FIFTEEN_MINUTES: i64 = 15 * 60;
+    const MARGIN: i64 = 2;
+
+    let expires_at: Timestamp = body["expires_at"]
+        .as_str()
+        .expect("expires_at is an RFC 3339 string")
+        .parse()
+        .expect("expires_at parses as an RFC 3339 timestamp");
+    let expires_at = expires_at.as_second();
+    let earliest = before.as_second() + FIFTEEN_MINUTES - MARGIN;
+    let latest = after.as_second() + FIFTEEN_MINUTES + MARGIN;
+    assert!(
+        (earliest..=latest).contains(&expires_at),
+        "expires_at {expires_at} is outside {earliest}..={latest}"
+    );
 }
 
 async fn register_product(app: &Application, name: &str, price: i32, on_sale: bool, per_order_limit: i32) -> Value {
