@@ -687,6 +687,42 @@ async fn a_guest_can_look_up_their_order_with_the_matching_email(app: Applicatio
     Ok(())
 }
 
+// Given: an order placed with a mixed-case email that has surrounding spaces
+// When:  the order is looked up with a differently cased form of the same address
+// Then:  the lookup succeeds, the stored and returned email are normalized, and a different address still gets 404
+#[laravel::test]
+async fn order_emails_are_matched_regardless_of_case_and_surrounding_spaces(app: Application) -> laravel::Result<()> {
+    let product = register_product(&app, "Rice", 500, true, 2).await;
+    let product_id = product["id"].as_u64().unwrap();
+    add_stock(&app, product_id, 3).await;
+
+    let order = app
+        .post(ORDERS)
+        .json(json!({
+            "email": "  Buyer@Example.COM ",
+            "items": [{ "product_id": product_id, "quantity": 1 }]
+        }))
+        .await
+        .assert_status(201)
+        .json();
+    let order_id = order["id"].as_u64().unwrap();
+    assert_eq!(order["email"], "buyer@example.com");
+
+    app.assert_database_has("orders", json!({ "id": order_id, "email": "buyer@example.com" }))
+        .await;
+
+    app.get(format!("/orders/{order_id}?email=BUYER@example.com"))
+        .await
+        .assert_ok()
+        .assert_json_path("email", "buyer@example.com");
+
+    app.get(format!("/orders/{order_id}?email=other@example.com"))
+        .await
+        .assert_status(404);
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn order_lookup_returns_not_found_for_a_mismatched_email(app: Application) -> laravel::Result<()> {
     let product = register_product(&app, "Rice", 500, true, 2).await;

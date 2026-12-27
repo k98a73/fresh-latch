@@ -50,6 +50,7 @@ cp .env.example .env
 - `DB_CONNECTION=postgres`
 - `DATABASE_URL=` の右側に、手順 3 で確認した `DB_URL` の値
 - 任意で `DB_MAX_CONNECTIONS`（1 インスタンスあたりの DB 接続数の上限。省略時は 10）。本番の値 3 と、その理由は [デプロイ](deployment.md) の「DB 接続の予算」を参照
+- 任意で `MOCK_PAYMENT_ENABLED`（モック決済を受け付けるか。省略時は `APP_ENV` が `local` か `testing` のときだけ有効。本番は無効のまま）
 
 `.env` には秘密情報を書きます。Git には含めず、値を共有しないでください。
 

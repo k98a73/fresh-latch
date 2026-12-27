@@ -6,7 +6,7 @@ paths:
   /products:
     get:
       summary: List on-sale products
-      description: Products appear in ascending ID order, including products with zero available units.
+      description: Products appear in ascending ID order, including products with zero available units. Limited to 120 requests a minute per client.
       responses:
         '200':
           description: On-sale products
@@ -16,10 +16,12 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/ListedProduct'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /orders:
     post:
       summary: Check out and hold stock
-      description: Creates a pending order and holds the requested stock for 15 minutes. Retrying a checkout creates a new order; idempotency keys are not supported.
+      description: Creates a pending order and holds the requested stock for 15 minutes. Retrying a checkout creates a new order; idempotency keys are not supported. The email is saved trimmed and lowercased. Limited to 30 requests a minute per client.
       requestBody:
         required: true
         content:
@@ -42,10 +44,12 @@ paths:
         '422':
           $ref: '#/components/responses/InvalidInput'
           description: Request validation failed, including when the same product_id appears in more than one item
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /orders/{order_id}:
     get:
       summary: Look up an order by id and email
-      description: Returns the order only when the id and the email given at checkout match. A mismatched email and a nonexistent id return the same 404. Orders cannot be listed.
+      description: Returns the order only when the id and the email given at checkout match. Emails match ignoring case and surrounding spaces. A mismatched email and a nonexistent id return the same 404. Orders cannot be listed. Limited to 60 requests a minute per client.
       parameters:
         - name: order_id
           in: path
@@ -79,10 +83,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /orders/{order_id}/payment:
     post:
       summary: Record a mock payment outcome for a pending order
-      description: The email must match the one given when the order was placed. A success confirms the order and emails the buyer; a failure marks the order failed and releases the held stock.
+      description: The email must match the one given when the order was placed (ignoring case and surrounding spaces). A success confirms the order and queues the buyer's confirmation email; a failure marks the order failed and releases the held stock. The mock is enabled only in the local and testing environments unless MOCK_PAYMENT_ENABLED is set. Limited to 30 requests a minute per client.
       parameters:
         - name: order_id
           in: path
@@ -108,6 +114,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '403':
+          description: The mock payment is disabled on this server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '409':
           description: The order is expired or already in a terminal status
           content:
@@ -116,6 +128,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '422':
           $ref: '#/components/responses/InvalidInput'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /admin/products:
     get:
       summary: List all products
@@ -171,6 +185,14 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/ProductId'
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+          description: Optional. A retry with the same key and quantity within 24 hours returns 204 without adding stock again. The key is scoped to the product.
       requestBody:
         required: true
         content:
@@ -199,7 +221,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          $ref: '#/components/responses/InvalidInput'
+          description: Validation failed for quantity, or the Idempotency-Key header is not 1 to 255 characters, or the key was already used with a different quantity (the message then says so, and no errors field is returned)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   securitySchemes:
     AdminApiKey:
@@ -210,6 +236,18 @@ components:
   responses:
     Unauthorized:
       description: The admin API key is missing or invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: The client has used up this route's allowance for the minute. Wait the number of seconds in Retry-After, then retry.
+      headers:
+        Retry-After:
+          description: Seconds to wait before the next request
+          schema:
+            type: integer
+            minimum: 1
       content:
         application/json:
           schema:

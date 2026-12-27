@@ -8,7 +8,7 @@ use laravel::time::Timestamp;
 use laravel::validation::InvalidInput;
 use serde::Serialize;
 
-use crate::models::{Order, OrderItem, OrderStatus, Product};
+use crate::models::{Order, OrderItem, OrderStatus, Product, normalize_email};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -121,7 +121,7 @@ pub async fn store(Valid(input): Valid<NewOrder>) -> laravel::Result<Created<Sto
             .or_abort(500)?;
 
         let order = create!(Order {
-            email: input.email,
+            email: normalize_email(&input.email),
             status: OrderStatus::Pending,
             expires_at: expires_at,
         })
@@ -166,9 +166,10 @@ pub async fn show(
 ) -> laravel::Result<Json<StoredOrder>> {
     let order_id = u64::try_from(order_id).map_err(|_| laravel::abort_with(404, "Order not found."))?;
 
+    let email = normalize_email(&lookup.email);
     let Some(order) = Order::query()
         .filter(Order::id.eq(order_id))
-        .filter(Order::email.eq(&lookup.email))
+        .filter(Order::email.eq(&email))
         .first()
         .await?
     else {

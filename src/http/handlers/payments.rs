@@ -1,3 +1,5 @@
+use laravel::config::Section;
+use laravel::config::app::{App, Environment};
 use laravel::db;
 use laravel::mail;
 use laravel::model::update;
@@ -6,8 +8,9 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::expired_holds::release_held_stock;
+use crate::config::services::MockPayment;
 use crate::mail::OrderConfirmed;
-use crate::models::{Order, OrderStatus};
+use crate::models::{Order, OrderStatus, normalize_email};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -33,15 +36,26 @@ pub struct RecordedPayment {
 }
 
 pub async fn store(
+    app: Section<App>,
+    mock: Section<MockPayment>,
     Params(order_id): Params<i64>,
     Valid(input): Valid<NewPayment>,
 ) -> laravel::Result<Json<RecordedPayment>> {
+    // The mock is for local development and tests. Elsewhere it stays off unless MOCK_PAYMENT_ENABLED turns it on.
+    let enabled = mock
+        .enabled
+        .unwrap_or(matches!(app.env, Environment::Local | Environment::Testing));
+    if !enabled {
+        laravel::abort!(403, "Mock payment is disabled.");
+    }
+
     let order_id = u64::try_from(order_id).map_err(|_| laravel::abort_with(404, "Order not found."))?;
 
+    let email = normalize_email(&input.email);
     let order = db::transaction(async |_| {
         let Some(mut order) = Order::query()
             .filter(Order::id.eq(order_id))
-            .filter(Order::email.eq(&input.email))
+            .filter(Order::email.eq(&email))
             .lock_for_update()
             .first()
             .await?

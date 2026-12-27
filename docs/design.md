@@ -22,6 +22,7 @@ fresh-latch が守る中心の不変条件は次のとおりです。
 ```mermaid
 erDiagram
     products ||--o{ order_items : "is ordered as"
+    products ||--o{ stock_addition_keys : "receives"
     orders ||--|{ order_items : "has"
 
     products {
@@ -34,9 +35,16 @@ erDiagram
     }
     orders {
         bigint id PK
-        string email
+        string email "前後の空白を除き小文字で保存"
         string status "pending / confirmed / failed / expired"
         timestamp expires_at
+    }
+    stock_addition_keys {
+        bigint id PK
+        bigint product_id FK
+        string idempotency_key "product_id と組で一意。24時間有効"
+        integer quantity "1以上"
+        timestamptz created_at "データベースの時計"
     }
     order_items {
         bigint id PK
@@ -83,6 +91,12 @@ stateDiagram-v2
 
 管理 API の在庫追加では、商品の行をロックしてから、確保中の数量の合計を含めて上限を超えないかを SQL で確かめます。ロックを先に取るので、追加と並行する注文の確保結果が、判定に反映されます。
 
+`Idempotency-Key` を付けた追加は、同じ商品の行のロックの中で `stock_addition_keys` を確かめます。同じキーと数量の記録があれば在庫は変えずに 204 を返し、数量が違えば 422 を返します。記録がなければ、在庫を増やすのと同じトランザクションでキーを記録します。ロックが商品ごとに直列化するので、同じキーの並行する再送が二重に増えることはありません。在庫の数え方（確保中と確定済みの合計）は変えていません。
+
+## 公開 API のレート制限
+
+購入者の操作を、ルートごとに IP アドレス単位で制限します。カウントはデータベースのキャッシュ（`cache` テーブル）に置き、Cloud Run の複数インスタンスで同じ数を共有します。`CACHE_STORE` が設定されていなければ `database` を使います。[API リファレンス](api.md#レート制限) に上限の値があります。
+
 ## 検証しやすさのための判断
 
 - **Mock Payment**：決済の成否は呼び出し側が指定します。実際の決済は行いません。これにより、決済の失敗と成功の両方を同じ条件で試せます。
@@ -96,7 +110,7 @@ stateDiagram-v2
 - 購入者の登録やログイン
 - 実際の決済と、実際のメール送信（決済はモックで、メールはログに出力）
 - 注文の一覧取得
-- 冪等性キーによる再送の重複防止
+- 注文作成の冪等性キー（在庫の追加だけ `Idempotency-Key` に対応）
 
 ## 関連
 

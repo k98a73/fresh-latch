@@ -14,6 +14,11 @@ pub enum OrderStatus {
     Expired,
 }
 
+/// The form in which an order's email is stored and compared: trimmed and lowercased.
+pub fn normalize_email(email: &str) -> String {
+    email.trim().to_lowercase()
+}
+
 #[model]
 pub struct Order {
     pub id: u64,

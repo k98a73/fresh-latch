@@ -140,8 +140,13 @@ async fn one_call_releases_every_expired_hold_across_batches(app: Application) -
     // Given: 101 pending orders, each holding 1 unit, whose deadline has passed.
     // The release runs in batches of 100, so this needs a second batch.
     let product_id = stocked_product(&app, 101).await;
-    for _ in 0..101 {
-        place_order(&app, product_id, 1).await;
+    for index in 0..101_u8 {
+        // Each order comes from its own client, so the guest order limit does not stop the setup.
+        app.post("/orders")
+            .with_ip([10, 0, 0, index])
+            .json(json!({ "email": "buyer@example.com", "items": [{ "product_id": product_id, "quantity": 1 }] }))
+            .await
+            .assert_status(201);
     }
     db::query!("UPDATE orders SET expires_at = NOW() - INTERVAL '1 minute'")
         .statement()
