@@ -12,3 +12,4 @@ data/*/setup/
 findings/
 tp-verification.md
 data/*/revalidation/
+data/*/tech.json
