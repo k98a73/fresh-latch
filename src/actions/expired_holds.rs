@@ -12,21 +12,26 @@ pub struct ExpiredHoldRelease {
 
 pub const RELEASE_BATCH_SIZE: u64 = 100;
 
+/// Upper bound on batches one `release_all` call runs. The rest waits for the next scheduled call.
+pub const MAX_BATCHES_PER_RELEASE_ALL: usize = 10;
+
 pub async fn release_all() -> laravel::Result<ExpiredHoldRelease> {
     let mut total = ExpiredHoldRelease {
         candidates: 0,
         expired: 0,
     };
 
-    loop {
+    for _ in 0..MAX_BATCHES_PER_RELEASE_ALL {
         let batch = release_batch().await?;
         if batch.candidates == 0 {
-            return Ok(total);
+            break;
         }
 
         total.candidates += batch.candidates;
         total.expired += batch.expired;
     }
+
+    Ok(total)
 }
 
 pub async fn release_batch() -> laravel::Result<ExpiredHoldRelease> {
