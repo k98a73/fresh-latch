@@ -56,12 +56,18 @@ fresh-latch は、在庫の不変条件（[設計](design.md) を参照）を、
 - 同時 5,000 購入者の段階は実施していません。2,500 購入者の段階で、注文作成の p(95) がしきい値を超えたためです（理由は検証レポートを参照）。
 - 手順の p(95) のしきい値（1,000 ms）と、エラー率のしきい値（1%）は暫定値です。
 - 本番環境の性能について、数値で保証するものではありません。
+- このPRの在庫変更（在庫の追加の冪等性キー、期限切れの一括解放の上限）について、k6 の負荷試験の結果はまだ取得していません。このPRの変更を含む状態での負荷試験の証拠はありません。
 
 ## 3. TLA+ によるモデル検査
 
 [.agents/skills/verify-stock-addition-formally](../.agents/skills/verify-stock-addition-formally/SKILL.md) に、在庫の加算を並行に行うときのモデル（TLA+）があります。TLC 1.7.4 で実行すると、`NoDatabaseOverflow` と `ReleaseFits` の 2 つの性質を確かめます。このスキルの記述では、正常に終わったときの探索状態は 25 個です。
 
 このモデルが確かめるのは、在庫の加算に関する上限の性質です。注文の確保や決済の全体を確かめるものではありません。
+
+モデル（[scripts/StockAddition.tla](../.agents/skills/verify-stock-addition-formally/scripts/StockAddition.tla)）は、`Idempotency-Key` の replay 経路を含みません。
+
+- 理由：モデルには鍵がなく、再送は抽象化して扱っています。`POST /admin/products/{product_id}/stock` の replay（同じキーと数量の再送は在庫を変えずに 204 を返す）は、在庫の状態を変えない経路なので、このモデルの対象から外しています（PR #18 の本文の記載どおり）。
+- 残るリスク（未検査）：同じキーの再送が `products.stock` や `held` を変える経路がないことは、このモデルでは確かめていません。キーの記録と在庫の加算が同じトランザクションにあることも、モデルでは確かめていません。`product_stock.rs` の該当処理を変えたときは、このモデルを更新するまで、その経路の安全性は未検査のままです。
 
 ## 4. Anneal による形式検証（試作）
 

@@ -82,7 +82,7 @@ SCENARIO=multi PRODUCT_IDS=<product_a>,<product_b> STAGE_VUS=20 RAMP=10s HOLD=30
 
 2. 在庫が減ったままであることを `GET /products` で確認する。
 3. 15 分以上待つ（本番は Cloud Scheduler が毎分 `POST /internal/expired-holds/release` を呼ぶ）。
-4. 期限切れの Release を手動で呼ぶ（本番の定期実行で済んでいれば不要）。1 回の呼び出しで処理するのは最大 100 件のため、`expired` が 0 になるまで繰り返す。
+4. 期限切れの Release を手動で呼ぶ（本番の定期実行で済んでいれば不要）。1 回の呼び出しで処理するのは最大 1,000 件（10 バッチ）のため、`expired` が 0 になるまで繰り返す。
 
    ```sh
    until curl -sS -X POST "$BASE_URL/internal/expired-holds/release" \
@@ -128,6 +128,11 @@ SCENARIO=mixed PRODUCT_IDS=<product_ids> STAGE_VUS=1000 RAMP=2m HOLD=5m PAYMENT_
 - 既存の判定は変えていない。注文作成の 201、決済の 200 だけを成功として数え、409 は `orders_insufficient_stock` に数える。
 - `unexpected_errors`（しきい値 `rate<0.01`）は、5xx・タイムアウト・上の 2 つ以外の想定外のステータスだけを数える。429 と 403 は含まない。
 - `rate_limited` と `payment_disabled` にはしきい値を付けていない。
+- 429 と 403 を `unexpected_errors` に入れない理由：どちらもサーバーが仕様どおりに返す応答です。429 は 1 クライアントあたりの上限、403 はそのサーバーでモック決済が無効なことを示します。障害ではないので、5xx・タイムアウトと同じ割合に混ぜると、障害の有無が読めなくなります。
+- 結果を読むときの注意：`unexpected_errors` が 1% 未満でも、試験が目的どおりに行われたとは限りません。
+  - `rate_limited` が多い場合、注文の競合や決済の結果は十分に測れていません。429 の割合（`rate_limited` ÷ `http_reqs`）を結果と一緒に記録してください。
+  - `payment_disabled` が 0 でない場合、決済は試験されていません。決済の結果（`payments_success` / `payments_failure`）が 0 でないことを確認してください。
+  - 409（在庫不足）は `orders_insufficient_stock` に数えます。`unexpected_errors` の割合には入りません。
 
 ## 3. 不変条件を確認する
 

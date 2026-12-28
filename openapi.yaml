@@ -192,7 +192,7 @@ paths:
             type: string
             minLength: 1
             maxLength: 255
-          description: Optional. A retry with the same key and quantity within 24 hours returns 204 without adding stock again. The key is scoped to the product.
+          description: Optional. A retry with the same key and quantity within 24 hours returns 204 without adding stock again. The key is scoped to the product. After the key expires (24 hours), a retry with the same key adds the stock again.
       requestBody:
         required: true
         content:
