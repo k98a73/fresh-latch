@@ -440,16 +440,16 @@ async fn an_idempotency_key_is_scoped_to_its_product(app: Application) -> larave
     Ok(())
 }
 
-// Given: A key recorded more than 24 hours ago (the database clock is moved back)
+// Given: A key recorded long ago (the database clock is moved back ten years)
 // When:  The same key and quantity are sent again
-// Then:  The key has expired, so the stock is added again
+// Then:  The key never expires, so the retry responds 204 and the stock is not added again
 #[laravel::test]
-async fn an_expired_idempotency_key_no_longer_suppresses_the_addition(app: Application) -> laravel::Result<()> {
+async fn an_old_idempotency_key_still_suppresses_the_addition(app: Application) -> laravel::Result<()> {
     let id = register_product(&app, "Rice", true).await["id"].as_u64().unwrap();
     add_stock_with_key(&app, id, 5, Some("restock-1"))
         .await
         .assert_status(204);
-    db::query!("UPDATE stock_addition_keys SET created_at = created_at - interval '25 hours'")
+    db::query!("UPDATE stock_addition_keys SET created_at = created_at - interval '3650 days'")
         .statement()
         .await?;
 
@@ -457,7 +457,7 @@ async fn an_expired_idempotency_key_no_longer_suppresses_the_addition(app: Appli
         .await
         .assert_status(204);
 
-    assert_eq!(Product::find(id).await?.unwrap().stock, 10);
+    assert_eq!(Product::find(id).await?.unwrap().stock, 5);
     Ok(())
 }
 

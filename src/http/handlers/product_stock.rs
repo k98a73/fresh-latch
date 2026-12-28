@@ -12,7 +12,7 @@ pub struct StockAddition {
     pub quantity: i32,
 }
 
-/// An `Idempotency-Key` stays valid for 24 hours. A retry after that adds the stock again.
+/// An `Idempotency-Key` never expires. A retry with the same key and quantity returns 204 without adding the stock again.
 pub async fn store(Params(product_id): Params<i64>, input: ValidRequest<StockAddition>) -> laravel::Result<NoContent> {
     let product_id = u64::try_from(product_id).map_err(|_| laravel::abort_with(404, "Product not found."))?;
     let quantity = input.quantity;
@@ -41,8 +41,7 @@ pub async fn store(Params(product_id): Params<i64>, input: ValidRequest<StockAdd
             // The product lock above serializes retries of the same key, so this check cannot race.
             let recorded = db::query!(
                 "SELECT quantity FROM stock_addition_keys \
-                 WHERE product_id = {product_id} AND idempotency_key = {key} \
-                 AND created_at > clock_timestamp() - interval '24 hours'"
+                 WHERE product_id = {product_id} AND idempotency_key = {key}"
             )
             .scalar::<i32>()
             .await?;
@@ -51,13 +50,7 @@ pub async fn store(Params(product_id): Params<i64>, input: ValidRequest<StockAdd
                 // The first request already added this stock, so the retry changes nothing.
                 Some(recorded_quantity) if recorded_quantity == quantity => return Ok(NoContent),
                 Some(_) => laravel::abort!(422, "The Idempotency-Key was already used for a different request."),
-                None => {
-                    db::query!(
-                        "DELETE FROM stock_addition_keys WHERE product_id = {product_id} AND idempotency_key = {key}"
-                    )
-                    .statement()
-                    .await?;
-                }
+                None => {}
             }
         }
 

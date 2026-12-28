@@ -42,7 +42,7 @@ erDiagram
     stock_addition_keys {
         bigint id PK
         bigint product_id FK
-        string idempotency_key "product_id と組で一意。24時間有効"
+        string idempotency_key "product_id と組で一意。期限なし"
         integer quantity "1以上"
         timestamptz created_at "データベースの時計"
     }
