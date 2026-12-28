@@ -24,6 +24,10 @@ fresh-latch は、在庫の不変条件（[設計](design.md) を参照）を、
 - 注文の参照：ID とメールアドレスが一致する場合と、一致しない場合の応答が同じであること
 - 期限切れ：期限切れの注文が `expired` になり在庫が戻ること、同じ注文の在庫が 2 回戻らないこと
 - 管理 API：API キーがない場合や一致しない場合に 401 を返すこと
+- 公開 API のレート制限：ルートごとの上限を超えると 429 と `Retry-After` を返すこと、クライアントごとに数えること、管理 API は対象外であること（`tests/rate_limit.rs`）
+- 在庫の追加の冪等性：同じ `Idempotency-Key` の再送で在庫が増えないこと、数量が違う場合は 422、キーは商品ごと、期限がなく時間が経っても同じキーの再送で二重に加算されないこと（`tests/products.rs`）
+- メールアドレスの正規化：大文字小文字や前後の空白が違っても同じ注文を参照できること（`tests/orders.rs`）
+- モック決済の無効化：無効のときは 403 で注文が変わらないこと、本番の既定で無効なこと（`tests/payments.rs`）
 
 並行性のテストは、`#[laravel::test(app = support::race_app)]` と [tests/support/mod.rs](../tests/support/mod.rs) の `contend` を使います。テスト全体が 1 つのデータベース接続を使う通常の設定では、並行するリクエストが同じ行を競わないため、この設定を使っています。
 
@@ -35,6 +39,8 @@ fresh-latch は、在庫の不変条件（[設計](design.md) を参照）を、
 - `multi`：2 商品の注文で、一部が不足するときのロールバック
 - 未決済の注文（`ABANDON_RATE=1`）：期限切れの解放と、在庫の再引当
 - `mixed`：段階的な負荷（1,000、2,500、5,000 の同時購入者）
+
+実行には、モック決済が有効な環境（`APP_ENV` が `local` か `testing`、または `MOCK_PAYMENT_ENABLED=true`）を使います。本番では決済が 403 になるため、本番に対して実行しません。検証用環境では `RATE_LIMIT_ENABLED=false` も設定します。設定しないと、1 つの IP から負荷をかけたときに 429（レート制限）が出て、在庫が尽きる前に試験が止まります。429 と決済の 403 は想定内として `rate_limited` と `payment_disabled` に数え、`unexpected_errors` には入れません（[k6/README.md](../k6/README.md) の 2-5）。
 
 各段階の後、[k6/verify-invariant.sql](../k6/verify-invariant.sql) で商品ごとに不変条件を確かめます。判定基準は、`stock_non_negative` が真であること、`balanced` が真であること（初期在庫と投入数の合計が、販売可能数と確保中・確定済みの数量の合計に等しい）、`orders_without_items` が 0 であることです。`ledger` に書いた `product_id` が商品として存在しない場合、その行の `stock` は空（NULL）になり、`stock_non_negative` と `balanced` は偽になります。記入ミスもこの判定で失敗します。
 
@@ -50,12 +56,18 @@ fresh-latch は、在庫の不変条件（[設計](design.md) を参照）を、
 - 同時 5,000 購入者の段階は実施していません。2,500 購入者の段階で、注文作成の p(95) がしきい値を超えたためです（理由は検証レポートを参照）。
 - 手順の p(95) のしきい値（1,000 ms）と、エラー率のしきい値（1%）は暫定値です。
 - 本番環境の性能について、数値で保証するものではありません。
+- このPRの在庫変更（在庫の追加の冪等性キー、期限切れの一括解放の上限）について、k6 の負荷試験の結果はまだ取得していません。このPRの変更を含む状態での負荷試験の証拠はありません。
 
 ## 3. TLA+ によるモデル検査
 
 [.agents/skills/verify-stock-addition-formally](../.agents/skills/verify-stock-addition-formally/SKILL.md) に、在庫の加算を並行に行うときのモデル（TLA+）があります。TLC 1.7.4 で実行すると、`NoDatabaseOverflow` と `ReleaseFits` の 2 つの性質を確かめます。このスキルの記述では、正常に終わったときの探索状態は 25 個です。
 
 このモデルが確かめるのは、在庫の加算に関する上限の性質です。注文の確保や決済の全体を確かめるものではありません。
+
+モデル（[scripts/StockAddition.tla](../.agents/skills/verify-stock-addition-formally/scripts/StockAddition.tla)）は、`Idempotency-Key` の replay 経路を含みません。
+
+- 理由：モデルには鍵がなく、再送は抽象化して扱っています。`POST /admin/products/{product_id}/stock` の replay（同じキーと数量の再送は在庫を変えずに 204 を返す）は、在庫の状態を変えない経路なので、このモデルの対象から外しています（PR #18 の本文の記載どおり）。
+- 残るリスク（未検査）：同じキーの再送が `products.stock` や `held` を変える経路がないことは、このモデルでは確かめていません。キーの記録と在庫の加算が同じトランザクションにあることも、モデルでは確かめていません。`product_stock.rs` の該当処理を変えたときは、このモデルを更新するまで、その経路の安全性は未検査のままです。
 
 ## 4. Anneal による形式検証（試作）
 

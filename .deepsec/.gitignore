@@ -1,0 +1,15 @@
+node_modules/
+.env*.local
+.vercel/
+.deepsec-setup.lock
+
+data/*/files/
+data/*/runs/
+data/*/reports/
+data/*/project.json
+data/*/setup/
+
+findings/
+tp-verification.md
+data/*/revalidation/
+data/*/tech.json

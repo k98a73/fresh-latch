@@ -106,3 +106,64 @@ Laravel Rust には OpenAPI 自動生成が見当たらず、`openapi.yaml` は�
 原因: `.cargo/config.toml` の `build-dir` は checkout の間で共有される。複製側の成果物が元の成果物を上書きし、削除済みの複製フォルダを指す `CARGO_MANIFEST_DIR` が埋め込まれたまま再利用された。そのため `.env.testing` を読めなかった。複製側で変更したコードも、元のテストに混ざりうる。
 
 解決: `cargo clean -p fresh-latch` で作り直す。複製して試すときは、`CARGO_BUILD_BUILD_DIR` で出力先を分ける。
+
+## 公開 API のレート制限と冪等性キーを足した記録
+
+Throttle と Idempotency-Key を既存の laravel-rust アプリに足したときの作業記録。
+
+### 背景
+
+- 公開 API に `Throttle` を付け、在庫追加の API に `Idempotency-Key` を付けた。
+- 本番は Cloud Run の複数インスタンス（`--max=2`）で動く。
+
+### 全体の流れ
+
+1. `Throttle::per_minute(n).bucket("...")` を公開ルートごとに付ける。
+2. テストで 429 と `Retry-After` を確かめる。
+3. 在庫追加の冪等性を、商品の行ロックの中で `stock_addition_keys` テーブルを見て判定する。
+
+### ハマりポイントと解決（記事の核）
+
+#### 1. 既定のキャッシュストアがインスタンスごとのメモリだった
+
+症状: 本番では `CACHE_STORE` を設定していないので、レート制限のカウントがインスタンスごとに分かれ、上限が 2 倍近くまで効かない。
+原因: laravel-rust の `CACHE_STORE` の既定は `memory`。`Throttle` も `rate_limit` も既定のストアを使う。
+解決: `with_config` で、`CACHE_STORE` が未設定のときだけ既定を `database` にした（`src/app.rs`）。Cloud Run の設定は変えていない。
+
+#### 2. Cloud Run の裏で全員が同じ IP になる
+
+症状: 信頼するプロキシを指定していないと、`request.ip()` が Cloud Run のフロントの IP になり、全購入者が同じ枠を使う。
+原因: `X-Forwarded-For` は、信頼したプロキシからの要求でないと無視される。
+解決: `middleware.trust_proxies(["*"])`。Cloud Run のフロントが最後に付ける IP を採る。
+
+#### 3. テストの setup が上限に当たる
+
+症状: 1 つのテストで 101 件の注文を作ると、2 件目以降の 429 でテストが失敗する。
+原因: テストの要求は同じ `127.0.0.1` から来る。
+解決: `with_ip` で注文ごとに別の IP を使う。上限の検査は専用のテストファイルに分けた。
+
+#### 4. 本番の環境を模したテストで DB が空のまま
+
+症状: `APP_ENV=production` のテストで `relation "orders" does not exist`。
+原因: `refresh_database` は `APP_ENV=testing` のアプリでだけ使える。
+解決: 本番の既定を確かめるテストは DB に触れない（403 は注文を調べる前に返る）。有効化のテストだけ `configure_without_refresh` と `migrate --force` を使う。複数のテストが同時に `migrate` すると衝突するので、migrate を走らせるのは 1 つのテストだけにした。
+
+#### 5. `Request` を引数に置くとハンドラーが登録できない
+
+症状: `Valid<T>` と `Request` を併用すると「this function can't handle requests」。
+原因: 本文を読む引数（`Valid`、`ValidRequest`、`Json`、`Request`）は最後の引数でなければならない。
+解決: `ValidRequest<T>` にして `input.request().header(...)` でヘッダーを読む。
+
+### 後片付け
+
+- 本番の Cloud Run に `MOCK_PAYMENT_ENABLED` を設定しない限り、モック決済は 403 になる。
+- 負荷試験を 1 つの IP から行うと、レート制限の 429 が出る。
+
+### 記事化するときの切り口候補
+
+- 既定値が `memory` のキャッシュを、複数インスタンスで共有させる方法
+- 信頼するプロキシを `*` にする判断と、そのリスク
+
+### 掲載時の注意
+
+- 実際の DB の接続情報やプロジェクト ID は載せない

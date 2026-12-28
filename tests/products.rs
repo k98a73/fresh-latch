@@ -1,6 +1,7 @@
 // Tests may unwrap/expect: a panic is how a failing test reports itself. Production code is not exempt.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-use app::models::Order;
+use app::models::{Order, Product};
+use laravel::db;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -342,6 +343,124 @@ async fn stock_addition_ignores_holds_on_other_products(app: Application) {
     add_stock(&app, other, i32::MAX).await.assert_status(204);
 }
 
+// Given: A product and an Idempotency-Key that has added 5 units
+// When:  The same key and quantity are sent again
+// Then:  The retry responds 204 and the stock is added only once
+#[laravel::test]
+async fn a_retried_stock_addition_with_the_same_key_adds_the_stock_once(app: Application) -> laravel::Result<()> {
+    let id = register_product(&app, "Rice", true).await["id"].as_u64().unwrap();
+    add_stock_with_key(&app, id, 5, Some("restock-1"))
+        .await
+        .assert_status(204);
+
+    add_stock_with_key(&app, id, 5, Some("restock-1"))
+        .await
+        .assert_status(204);
+
+    assert_eq!(Product::find(id).await?.unwrap().stock, 5);
+    Ok(())
+}
+
+// Given: A product
+// When:  Two additions are sent without an Idempotency-Key
+// Then:  Both apply, as before the key was introduced
+#[laravel::test]
+async fn stock_addition_without_a_key_applies_every_request(app: Application) -> laravel::Result<()> {
+    let id = register_product(&app, "Rice", true).await["id"].as_u64().unwrap();
+
+    add_stock_with_key(&app, id, 5, None).await.assert_status(204);
+    add_stock_with_key(&app, id, 5, None).await.assert_status(204);
+
+    assert_eq!(Product::find(id).await?.unwrap().stock, 10);
+    Ok(())
+}
+
+// Given: An Idempotency-Key that added 5 units
+// When:  The same key is sent with quantity 3
+// Then:  The request is rejected with 422 and the stock is unchanged
+#[laravel::test]
+async fn reusing_a_key_for_a_different_quantity_is_rejected(app: Application) -> laravel::Result<()> {
+    let id = register_product(&app, "Rice", true).await["id"].as_u64().unwrap();
+    add_stock_with_key(&app, id, 5, Some("restock-1"))
+        .await
+        .assert_status(204);
+
+    add_stock_with_key(&app, id, 3, Some("restock-1"))
+        .await
+        .assert_status(422)
+        .assert_json_path(
+            "message",
+            "The Idempotency-Key was already used for a different request.",
+        );
+
+    assert_eq!(Product::find(id).await?.unwrap().stock, 5);
+    Ok(())
+}
+
+// Given: A product
+// When:  An empty key, and a key of 256 characters, are sent
+// Then:  Both are rejected with a 422 on the Idempotency-Key field and the stock stays at 0
+#[laravel::test]
+async fn an_idempotency_key_must_be_between_1_and_255_characters(app: Application) -> laravel::Result<()> {
+    let id = register_product(&app, "Rice", true).await["id"].as_u64().unwrap();
+    let message = "The Idempotency-Key header must be 1 to 255 characters.";
+
+    add_stock_with_key(&app, id, 1, Some(""))
+        .await
+        .assert_status(422)
+        .assert_invalid_messages(&[("Idempotency-Key", message)]);
+    add_stock_with_key(&app, id, 1, Some(&"k".repeat(256)))
+        .await
+        .assert_status(422)
+        .assert_invalid_messages(&[("Idempotency-Key", message)]);
+    add_stock_with_key(&app, id, 1, Some(&"k".repeat(255)))
+        .await
+        .assert_status(204);
+
+    assert_eq!(Product::find(id).await?.unwrap().stock, 1);
+    Ok(())
+}
+
+// Given: The same key used to add stock to product A
+// When:  It is sent for product B
+// Then:  Product B receives its stock, because keys are scoped to a product
+#[laravel::test]
+async fn an_idempotency_key_is_scoped_to_its_product(app: Application) -> laravel::Result<()> {
+    let first = register_product(&app, "Rice", true).await["id"].as_u64().unwrap();
+    let second = register_product(&app, "Tea", true).await["id"].as_u64().unwrap();
+    add_stock_with_key(&app, first, 5, Some("restock-1"))
+        .await
+        .assert_status(204);
+
+    add_stock_with_key(&app, second, 5, Some("restock-1"))
+        .await
+        .assert_status(204);
+
+    assert_eq!(Product::find(second).await?.unwrap().stock, 5);
+    Ok(())
+}
+
+// Given: A key recorded long ago (the database clock is moved back ten years)
+// When:  The same key and quantity are sent again
+// Then:  The key never expires, so the retry responds 204 and the stock is not added again
+#[laravel::test]
+async fn an_old_idempotency_key_still_suppresses_the_addition(app: Application) -> laravel::Result<()> {
+    let id = register_product(&app, "Rice", true).await["id"].as_u64().unwrap();
+    add_stock_with_key(&app, id, 5, Some("restock-1"))
+        .await
+        .assert_status(204);
+    db::query!("UPDATE stock_addition_keys SET created_at = created_at - interval '3650 days'")
+        .statement()
+        .await?;
+
+    add_stock_with_key(&app, id, 5, Some("restock-1"))
+        .await
+        .assert_status(204);
+
+    assert_eq!(Product::find(id).await?.unwrap().stock, 5);
+    Ok(())
+}
+
 fn app_without_admin_key() -> Application {
     app::testing::configure().with_env("ADMIN_API_KEY", "").create()
 }
@@ -370,6 +489,17 @@ async fn add_stock(app: &Application, product_id: u64, quantity: i32) -> TestRes
         .header(KEY_HEADER, ADMIN_KEY)
         .json(json!({ "quantity": quantity }))
         .await
+}
+
+async fn add_stock_with_key(app: &Application, product_id: u64, quantity: i32, key: Option<&str>) -> TestResponse {
+    let request = app
+        .post(format!("/admin/products/{product_id}/stock"))
+        .header(KEY_HEADER, ADMIN_KEY);
+    let request = match key {
+        Some(key) => request.header("Idempotency-Key", key),
+        None => request,
+    };
+    request.json(json!({ "quantity": quantity })).await
 }
 
 async fn place_order(app: &Application, product_id: u64, quantity: i32) -> u64 {

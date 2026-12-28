@@ -14,6 +14,10 @@ pub enum OrderStatus {
     Expired,
 }
 
+pub fn normalize_email(email: &str) -> String {
+    email.trim().to_lowercase()
+}
+
 #[model]
 pub struct Order {
     pub id: u64,

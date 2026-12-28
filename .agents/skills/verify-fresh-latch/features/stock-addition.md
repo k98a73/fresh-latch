@@ -5,8 +5,9 @@ An admin adds units to a registered product and checks the total from both listi
 ## Sub-features
 
 - Multiple additions accumulate.
-- Zero units are invalid, missing IDs return 404, and exceeding the integer limit returns 409.
+- Zero units are invalid, missing IDs return 404, and exceeding the integer limit returns 409. The limit counts current stock, plus units held by pending orders, plus the addition.
 - Failed additions preserve the previous stock.
+- An optional `Idempotency-Key` header (1 to 255 characters, never expires, scoped per product) makes a retry with the same key and quantity return 204 without adding again. The same key with a different quantity returns 422. A 409 failure is not recorded, so the same key can be retried.
 
 ## How to get to it (user POV)
 
@@ -41,3 +42,4 @@ jq -e --argjson id "$id" 'length == 1 and .[0].id == $id and .[0].available_quan
 
 - Successful additions return 204 with an empty body. Read state back from the list.
 - The missing-product request assumes this journey created the only row.
+- The request helper has no header argument. Send `Idempotency-Key` requests with `curl -H 'Idempotency-Key: …'` and write the response to `$proof`, rather than adding a header parameter to the shared helper.

@@ -273,6 +273,30 @@ async fn an_exactly_full_batch_warns_even_when_nothing_remains(app: Application)
     Ok(())
 }
 
+#[laravel::test]
+async fn one_release_all_call_stops_at_the_batch_limit_and_the_next_call_takes_the_rest(
+    _app: Application,
+) -> laravel::Result<()> {
+    // Given: one more expired pending order than a single release_all call may process.
+    let limit = expired_holds::MAX_BATCHES_PER_RELEASE_ALL;
+    let per_batch = expired_holds::RELEASE_BATCH_SIZE as usize;
+    let remaining = 1;
+    create_expired_orders(limit * per_batch + remaining).await?;
+
+    // When: release_all runs once, then again.
+    let first = expired_holds::release_all().await?;
+    let second = expired_holds::release_all().await?;
+
+    // Then: the first call stops at the limit and reports only what it released,
+    // and the second call takes the one order left over.
+    assert_eq!(first.candidates, limit * per_batch);
+    assert_eq!(first.expired, limit * per_batch);
+    assert_eq!(second.candidates, remaining);
+    assert_eq!(second.expired, remaining);
+
+    Ok(())
+}
+
 #[laravel::test(app = support::race_app)]
 async fn concurrent_batches_expire_the_same_order_and_release_its_stock_once(app: Application) -> laravel::Result<()> {
     // Given: an expired pending order visible to every batch run.
@@ -288,7 +312,7 @@ async fn concurrent_batches_expire_the_same_order_and_release_its_stock_once(app
         order_id,
         8,
         task::map(0..8, 8, async |_| {
-            let report = expired_holds::release().await?;
+            let report = expired_holds::release_batch().await?;
             Ok::<(usize, usize), laravel::Error>((report.candidates, report.expired))
         }),
     )

@@ -12,7 +12,7 @@ A Guest Buyer records a mock payment outcome for a pending Order, again naming t
 
 ## How to get to it (user POV)
 
-Call `POST /orders/{order_id}/payment` without an API key after placing an order.
+Call `POST /orders/{order_id}/payment` without an API key after placing an order. Mock payment is enabled when `APP_ENV` is `local` or `testing`, or when `MOCK_PAYMENT_ENABLED=true`. Otherwise the endpoint returns 403 before it looks up the order.
 
 ## Driving it with curl
 
@@ -49,3 +49,4 @@ jq -e '.status == "confirmed"' "$proof/pay-ok.json"
 
 - Releasing Stock on failure restores every Order Item, not only the last one; check `available_quantity` for each product on multi-item failures.
 - A retry on a `failed` Order is a 409, not a retry of the release: failed Orders never hold Stock again.
+- A success queues an `OrderConfirmed` mail job. Nothing sends it unless a queue worker runs, so the journey checks only that the response is 200 and does not assert delivery.

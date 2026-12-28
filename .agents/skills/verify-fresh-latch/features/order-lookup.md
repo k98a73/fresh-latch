@@ -4,7 +4,8 @@ A Guest Buyer fetches their Order by id together with the email given at checkou
 
 ## Sub-features
 
-- A matching id and email return 200 with `status`, `items`, and `expires_at`.
+- A matching id and email return 200 with `id`, `email`, `status`, `items`, and `expires_at`.
+- The email match ignores letter case and surrounding spaces, because checkout and lookup both normalize the email.
 - A mismatched email and a nonexistent id both return 404 with `Order not found.`
 - A missing, empty, or malformed `email` parameter returns 400.
 - A non-integer, negative, or zero id returns 404; `GET /orders` (listing) returns 405 because `/orders` is registered only for POST.
@@ -40,3 +41,4 @@ request lookup-list 405 GET /orders public
 
 - The lookup stays reachable after checkout: a confirmed order still answers 200 to the matching id and email.
 - The unknown-id request assumes this journey created the only orders, so a large id is guaranteed absent.
+- The lookup is throttled to 60 requests per minute per client. Keep a run under that rate, or it gets 429.

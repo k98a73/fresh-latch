@@ -8,7 +8,7 @@ use laravel::time::Timestamp;
 use laravel::validation::InvalidInput;
 use serde::Serialize;
 
-use crate::models::{Order, OrderItem, OrderStatus, Product};
+use crate::models::{Order, OrderItem, OrderStatus, Product, normalize_email};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -63,7 +63,13 @@ pub async fn store(Valid(input): Valid<NewOrder>) -> laravel::Result<Created<Sto
             continue;
         }
 
-        match Product::find(item.product_id).await? {
+        // Products are keyed by bigint, so an id above i64::MAX cannot match one. Treat it as invalid, not as a server error.
+        let product = match i64::try_from(item.product_id) {
+            Ok(_) => Product::find(item.product_id).await?,
+            Err(_) => None,
+        };
+
+        match product {
             Some(product) if product.on_sale => {
                 if item.quantity > product.per_order_limit {
                     errors.add(
@@ -107,10 +113,17 @@ pub async fn store(Valid(input): Valid<NewOrder>) -> laravel::Result<Created<Sto
             }
         }
 
+        // The deadline uses the database clock, the same clock that payments and releases compare against.
+        // Whole seconds keep the response format unchanged.
+        let expires_at = db::query!("SELECT date_trunc('second', clock_timestamp()) + interval '15 minutes'")
+            .scalar::<Timestamp>()
+            .await?
+            .or_abort(500)?;
+
         let order = create!(Order {
-            email: input.email,
+            email: normalize_email(&input.email),
             status: OrderStatus::Pending,
-            expires_at: laravel::now().plus(15.minutes()),
+            expires_at: expires_at,
         })
         .await?;
 
@@ -153,9 +166,10 @@ pub async fn show(
 ) -> laravel::Result<Json<StoredOrder>> {
     let order_id = u64::try_from(order_id).map_err(|_| laravel::abort_with(404, "Order not found."))?;
 
+    let email = normalize_email(&lookup.email);
     let Some(order) = Order::query()
         .filter(Order::id.eq(order_id))
-        .filter(Order::email.eq(&lookup.email))
+        .filter(Order::email.eq(&email))
         .first()
         .await?
     else {

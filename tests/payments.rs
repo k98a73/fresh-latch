@@ -42,9 +42,9 @@ async fn a_successful_payment_confirms_the_order_and_emails_the_buyer(app: Appli
     let product = Product::find(product_id).await?.unwrap();
     assert_eq!(product.stock, 1);
 
-    mail.assert_sent_times::<OrderConfirmed>(1);
-    mail.assert_sent_where::<OrderConfirmed>(|sent| {
-        sent.mailable().order_id == order_id && sent.has_to("buyer@example.com")
+    mail.assert_queued_times::<OrderConfirmed>(1);
+    mail.assert_queued_where::<OrderConfirmed>(|queued| {
+        queued.mailable().order_id == order_id && queued.has_to("buyer@example.com")
     });
 
     Ok(())
@@ -184,6 +184,75 @@ async fn payment_rejects_missing_or_invalid_input(app: Application) -> laravel::
     Ok(())
 }
 
+#[laravel::test(app = app_with_mock_payment_disabled)]
+async fn the_mock_payment_is_refused_when_disabled_and_leaves_the_order_pending(
+    app: Application,
+) -> laravel::Result<()> {
+    // Given: MOCK_PAYMENT_ENABLED=false and a pending order
+    let product_id = register_product(&app, "Rice", true, 2).await["id"].as_u64().unwrap();
+    add_stock(&app, product_id, 2).await;
+    let order_id = place_order(&app, "buyer@example.com", &[(product_id, 1)]).await;
+
+    // When: the buyer records a successful payment
+    // Then: the request is refused with 403 and nothing changes
+    app.post(payment_url(order_id))
+        .json(json!({ "email": "buyer@example.com", "outcome": "success" }))
+        .await
+        .assert_status(403)
+        .assert_json_path("message", "Mock payment is disabled.");
+
+    app.assert_database_has("orders", json!({ "id": order_id, "status": "pending" }))
+        .await;
+    // The order still holds its one unit, so the stock column stays decremented.
+    assert_eq!(Product::find(product_id).await?.unwrap().stock, 1);
+
+    Ok(())
+}
+
+// Given: APP_ENV=production with no MOCK_PAYMENT_ENABLED
+// When:  a payment is recorded for an order that does not exist
+// Then:  the mock is refused before the order is looked up (403, not 404)
+#[laravel::test(app = app_as_production)]
+async fn the_mock_payment_is_off_by_default_in_production(app: Application) {
+    app.post(payment_url(999_999))
+        .json(json!({ "email": "buyer@example.com", "outcome": "success" }))
+        .await
+        .assert_status(403)
+        .assert_json_path("message", "Mock payment is disabled.");
+}
+
+// Given: APP_ENV=production with MOCK_PAYMENT_ENABLED=true
+// When:  a payment is recorded for an order that does not exist
+// Then:  the mock is accepted and the usual 404 is returned
+#[laravel::test(app = app_as_production_with_mock_payment)]
+async fn the_mock_payment_can_be_enabled_explicitly_in_production(app: Application) {
+    app.command("migrate --force").await.assert_successful();
+
+    app.post(payment_url(999_999))
+        .json(json!({ "email": "buyer@example.com", "outcome": "success" }))
+        .await
+        .assert_status(404);
+}
+
+fn app_with_mock_payment_disabled() -> Application {
+    app::testing::configure()
+        .with_env("MOCK_PAYMENT_ENABLED", "false")
+        .create()
+}
+
+fn app_as_production() -> Application {
+    app::testing::configure_without_refresh()
+        .with_env("APP_ENV", "production")
+        .create()
+}
+
+fn app_as_production_with_mock_payment() -> Application {
+    app::testing::configure_without_refresh()
+        .with_env("APP_ENV", "production")
+        .with_env("MOCK_PAYMENT_ENABLED", "true")
+        .create()
+}
+
 #[laravel::test(app = support::race_app)]
 async fn concurrent_successful_payments_confirm_once_and_email_once(app: Application) -> laravel::Result<()> {
     let product = register_product(&app, "Rice", true, 5).await;
@@ -213,7 +282,7 @@ async fn concurrent_successful_payments_confirm_once_and_email_once(app: Applica
     app.assert_database_has("orders", json!({ "id": order_id, "status": "confirmed" }))
         .await;
     assert_eq!(Product::find(product_id).await?.unwrap().stock, 3);
-    mail.assert_sent_times::<OrderConfirmed>(1);
+    mail.assert_queued_times::<OrderConfirmed>(1);
 
     Ok(())
 }
