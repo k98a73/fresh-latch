@@ -49,7 +49,7 @@ HTTP のリクエストは laravel-rust のハンドラーが受けます。在�
 - **モック決済**: 成功か失敗かを指定して決済結果を記録する。成功時は注文を確定し、失敗時は在庫を戻す（`POST /orders/{order_id}/payment`）。本番では無効で、`MOCK_PAYMENT_ENABLED` で切り替える
 - **公開 API のレート制限**: クライアントごとに 1 分あたりの回数を制限し、超過時は 429 と `Retry-After` を返す
 - **期限切れの確保の解放**: 未決済の注文の在庫を、期限後に自動で戻す（`POST /internal/expired-holds/release`、Cloud Scheduler から毎分呼び出し）
-- **管理 API**: 商品の登録、在庫の追加、商品一覧の取得（API キーで保護）。在庫の追加は `Idempotency-Key` で再送の二重追加を防げる
+- **管理 API**: 商品の登録、在庫の追加、在庫の減算、商品一覧の取得（API キーで保護）。在庫の追加は `Idempotency-Key` で再送の二重追加を防げる。在庫の減算は販売可能な在庫を超えて減らさない
 
 API の一覧とリクエストの詳細は [API リファレンス](docs/api.md) と [OpenAPI 仕様](openapi.yaml) にまとめています。
 

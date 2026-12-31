@@ -38,5 +38,6 @@ pub fn routes(route: &mut Router, rate_limit: &RateLimit) {
             .middleware(CacheHeaders::new().no_store());
         route.post("/products", admin_products::store);
         route.post("/products/{product_id}/stock", product_stock::store);
+        route.post("/products/{product_id}/stock/reductions", product_stock::reduce);
     });
 }

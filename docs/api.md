@@ -57,8 +57,11 @@ fresh-latch の HTTP API の一覧です。正式な仕様は [openapi.yaml](../
 | GET | `/admin/products` | 全商品を ID の昇順で返す（`Cache-Control: no-store`） | 200、401 |
 | POST | `/admin/products` | 在庫 0 の商品を登録する | 201、401、422 |
 | POST | `/admin/products/{product_id}/stock` | 在庫を追加する。確保中の数量を含めて上限（2147483647）を超える場合は 409。`Idempotency-Key` ヘッダーを任意で付けられる（後述） | 204、401、404、409、422 |
+| POST | `/admin/products/{product_id}/stock/reductions` | 販売可能な在庫を減らす。減らす数が販売可能な在庫を超える場合は 409 で、在庫は変わらない。確保中・確定済みの数量には触れない（後述） | 204、401、404、409、422 |
 
 在庫の追加で `Idempotency-Key` ヘッダーを付けると、同じキーでの再送で在庫が二重に増えないようにできます。
+
+在庫の減算（`POST /admin/products/{product_id}/stock/reductions`）は、入荷数の誤入力などを直すためのものです。`quantity`（1 以上）だけを受け取り、販売可能な在庫が `quantity` 以上のときだけ減らします。確保中・確定済みの注文の数量は販売可能な在庫に含まれないため、減算がそれらを下回ることはありません。減算には `Idempotency-Key` はありません。
 
 - キーは 1〜255 文字です。空や 256 文字以上の場合は 422（`errors` の `Idempotency-Key` に理由）を返します。
 - 同じ商品・同じキー・同じ数量で再送すると、在庫は変えずに 204 を返します。最初の追加が成功した後の再送に限ります。
