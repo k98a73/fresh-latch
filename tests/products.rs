@@ -22,6 +22,7 @@ async fn admin_routes_require_a_valid_api_key(app: Application) {
         app.get(ADMIN_PRODUCTS),
         app.post(ADMIN_PRODUCTS),
         app.post("/admin/products/0/stock"),
+        app.post("/admin/products/0/stock/reductions"),
     ] {
         for header in [None, Some(""), Some("catalog-test-bad")] {
             let request = request.clone();
