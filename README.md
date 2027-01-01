@@ -118,3 +118,5 @@ API の一覧とリクエストの詳細は [API リファレンス](docs/api.md
 ## ライセンス
 
 [MIT License](LICENSE)
+
+外部から取り込んだスキルなどには、それぞれの元のライセンスが適用されます。一覧は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にあります。
