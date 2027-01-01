@@ -22,6 +22,7 @@ async fn admin_routes_require_a_valid_api_key(app: Application) {
         app.get(ADMIN_PRODUCTS),
         app.post(ADMIN_PRODUCTS),
         app.post("/admin/products/0/stock"),
+        app.post("/admin/products/0/stock/reductions"),
     ] {
         for header in [None, Some(""), Some("catalog-test-bad")] {
             let request = request.clone();
@@ -459,6 +460,85 @@ async fn an_old_idempotency_key_still_suppresses_the_addition(app: Application) 
 
     assert_eq!(Product::find(id).await?.unwrap().stock, 5);
     Ok(())
+}
+
+#[laravel::test]
+async fn stock_reduction_lowers_the_sellable_quantity(app: Application) -> laravel::Result<()> {
+    // Given: A product with five units in stock.
+    // When: The admin reduces the stock by two.
+    // Then: The API responds 204 and three units remain sellable.
+    let id = stocked_product(&app, 5).await;
+
+    reduce_stock(&app, id, 2).await.assert_status(204);
+    assert_available(&app, 3).await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn stock_reduction_cannot_take_held_units(app: Application) -> laravel::Result<()> {
+    // Given: Two of five units are held by a pending order, leaving three sellable.
+    // When: The admin reduces by four, then by the three that are sellable.
+    // Then: The first is rejected with 409 and leaves the stock unchanged. The second succeeds, and the hold still
+    // restores its two units when the payment fails.
+    let id = stocked_product(&app, 5).await;
+    let order_id = place_order(&app, id, 2).await;
+
+    reduce_stock(&app, id, 4)
+        .await
+        .assert_status(409)
+        .assert_json_path("message", "Sellable stock is less than the quantity to reduce.");
+    assert_available(&app, 3).await;
+
+    reduce_stock(&app, id, 3).await.assert_status(204);
+    assert_available(&app, 0).await;
+
+    pay(&app, order_id, "failure").await;
+    assert_available(&app, 2).await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn stock_reduction_requires_a_positive_integer(app: Application) {
+    // Given: A product with five units in stock.
+    // When: The admin submits nonpositive or missing quantities.
+    // Then: The API responds with a field-level 422 and stock remains five.
+    let id = stocked_product(&app, 5).await;
+    for (quantity, message) in [
+        (json!(-1), "The quantity field must be at least 1."),
+        (json!(0), "The quantity field must be at least 1."),
+        (Value::Null, "The quantity field is required."),
+    ] {
+        app.post(format!("/admin/products/{id}/stock/reductions"))
+            .header(KEY_HEADER, ADMIN_KEY)
+            .json(json!({ "quantity": quantity }))
+            .await
+            .assert_status(422)
+            .assert_json_path("message", message)
+            .assert_invalid_messages(&[("quantity", message)]);
+    }
+    assert_available(&app, 5).await;
+}
+
+#[laravel::test]
+async fn stock_reduction_for_an_unknown_product_returns_not_found(app: Application) {
+    // Given: No product exists with the requested ID.
+    // When: The admin reduces stock for an unknown or negative product ID.
+    // Then: The API responds with 404.
+    for id in [999_999_i64, -1] {
+        app.post(format!("/admin/products/{id}/stock/reductions"))
+            .header(KEY_HEADER, ADMIN_KEY)
+            .json(json!({ "quantity": 1 }))
+            .await
+            .assert_status(404)
+            .assert_json_path("message", "Product not found.");
+    }
+}
+
+async fn reduce_stock(app: &Application, product_id: u64, quantity: i32) -> TestResponse {
+    app.post(format!("/admin/products/{product_id}/stock/reductions"))
+        .header(KEY_HEADER, ADMIN_KEY)
+        .json(json!({ "quantity": quantity }))
+        .await
 }
 
 fn app_without_admin_key() -> Application {
