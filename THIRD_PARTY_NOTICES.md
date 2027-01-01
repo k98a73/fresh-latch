@@ -16,6 +16,20 @@
 - ライセンス: MIT License、Copyright (c) 2025-2026 Cloudflare, Inc.
 - 全文: [third_party/licenses/cloudflare-security-audit-skill.txt](third_party/licenses/cloudflare-security-audit-skill.txt)
 
+## humanlayer/skills
+
+- 取り込んだもの: `.agents/skills/pr` の Summary 節(mattpocock/skills の `pr` が HumanLayer の `show-me` スキルをほぼそのまま取り込んだもの。経緯は [.agents/skills/pr/CREDITS.md](.agents/skills/pr/CREDITS.md))
+- 元: https://github.com/humanlayer/skills
+- ライセンス: MIT License、Copyright (c) 2026 HumanLayer
+- 全文: [third_party/licenses/humanlayer-skills.txt](third_party/licenses/humanlayer-skills.txt)
+
+## laravel/rust
+
+- 取り込んだもの: アプリの雛形から生成したファイル(`build.rs`、`rustfmt.toml`、`src/main.rs` など。雛形から手を加えたものを含む)と、`.agents/skills/` の `auth-and-authorization`, `database-and-models`, `queues-and-workflows`, `testing-laravel-rust-apps`, `upgrading-laravel-rust`, `validation-and-input`, `writing-laravel-rust-apps`(雛形に含まれるスキル。手を加えたものを含む)
+- 元: https://github.com/laravel/rust
+- ライセンス: MIT License、Copyright (c) Laravel Holdings Inc.
+- 全文: [third_party/licenses/laravel-rust.txt](third_party/licenses/laravel-rust.txt)
+
 ## cursor/plugins の pstack
 
 - 取り込んだもの: `.agents/skills/` のうち pstack のスキル、`.agents/docs/`、`.claude/agents/`(詳細は [.agents/pstack/SOURCE.md](.agents/pstack/SOURCE.md))
